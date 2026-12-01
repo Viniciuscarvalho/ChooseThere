@@ -10,6 +10,7 @@ import XCTest
 
 @testable import ChooseThere
 
+@MainActor
 final class NearbyLocalFilterServiceTests: XCTestCase {
   private var service: NearbyLocalFilterService!
 
@@ -19,8 +20,8 @@ final class NearbyLocalFilterServiceTests: XCTestCase {
     longitude: -46.6541
   )
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     service = NearbyLocalFilterService()
   }
 

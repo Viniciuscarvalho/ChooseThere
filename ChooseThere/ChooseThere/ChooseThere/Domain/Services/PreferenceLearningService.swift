@@ -95,7 +95,7 @@ final class PreferenceLearningService: PreferenceLearning {
     }
 
     // Atualizar pesos das tags
-    for tag in tags where !tag.isEmpty {
+    for tag in tags where !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       prefs.updateWeight(forTag: tag, delta: delta)
     }
 
@@ -115,7 +115,7 @@ final class PreferenceLearningService: PreferenceLearning {
 
 extension PreferenceLearningService {
   /// Cria uma instância padrão do serviço
-  nonisolated static func makeDefault() -> PreferenceLearningService {
+  static func makeDefault() -> PreferenceLearningService {
     PreferenceLearningService()
   }
 }

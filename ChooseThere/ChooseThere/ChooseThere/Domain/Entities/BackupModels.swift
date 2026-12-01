@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 
 /// Modelo principal do arquivo de backup (schema v1)
 /// Contém todos os dados exportáveis: restaurantes e visitas
-struct BackupV1: Codable, Equatable {
+nonisolated struct BackupV1: Codable, Equatable {
   /// Versão do schema (sempre 1 para este modelo)
   let schemaVersion: Int
 
@@ -49,7 +49,7 @@ struct BackupV1: Codable, Equatable {
 // MARK: - BackupRestaurant
 
 /// Modelo de restaurante para backup (subset do RestaurantModel)
-struct BackupRestaurant: Codable, Equatable, Identifiable {
+nonisolated struct BackupRestaurant: Codable, Equatable, Identifiable {
   let id: String
   let name: String
   let category: String
@@ -144,7 +144,7 @@ struct BackupRestaurant: Codable, Equatable, Identifiable {
 // MARK: - BackupVisit
 
 /// Modelo de visita para backup (espelha VisitModel)
-struct BackupVisit: Codable, Equatable, Identifiable {
+nonisolated struct BackupVisit: Codable, Equatable, Identifiable {
   let id: UUID
   let restaurantId: String
   let dateVisited: Date
@@ -285,7 +285,7 @@ struct BackupPreview: Equatable {
 
 // MARK: - Transferable Conformance
 
-extension BackupV1: Transferable {
+nonisolated extension BackupV1: Transferable {
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .json) { backup in
       let encoder = JSONEncoder()

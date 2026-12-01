@@ -17,7 +17,7 @@ import Foundation
 /// several izakayas have category `bar` but tag `japanese`). Category reflects a
 /// deliberate curatorial choice; tags are informal and inconsistent, so they can only
 /// ever be a fallback.
-enum CuisineMapper {
+nonisolated enum CuisineMapper {
   /// `category` (raw JSON/DB value, lowercased) -> `Cuisine`. Exactly 1:1 against the
   /// 9 categories present in the 115-row seed data — verified with zero ambiguity and
   /// zero residue.

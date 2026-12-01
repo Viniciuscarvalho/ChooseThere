@@ -9,6 +9,7 @@ import XCTest
 
 @testable import ChooseThere
 
+@MainActor
 final class CityCatalogTests: XCTestCase {
 
   // MARK: - Extract Cities from Restaurants

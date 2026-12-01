@@ -10,6 +10,7 @@ import XCTest
 @testable import ChooseThere
 
 /// Testes para validação de URLs no editor de links externos
+@MainActor
 final class URLValidationTests: XCTestCase {
   
   // MARK: - URL Validation Logic Tests

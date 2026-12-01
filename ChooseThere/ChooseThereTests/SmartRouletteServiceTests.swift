@@ -8,6 +8,7 @@
 import XCTest
 @testable import ChooseThere
 
+@MainActor
 final class SmartRouletteServiceTests: XCTestCase {
   // MARK: - Properties
 
@@ -20,8 +21,8 @@ final class SmartRouletteServiceTests: XCTestCase {
 
   // MARK: - Setup/Teardown
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     mockRandomizer = MockRandomizer()
     mockHistoryProvider = MockRecentHistory()
     mockPrefsStore = MockPrefsStore()
@@ -39,12 +40,12 @@ final class SmartRouletteServiceTests: XCTestCase {
     )
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     sut = nil
     mockRandomizer = nil
     mockHistoryProvider = nil
     mockPrefsStore = nil
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Helper

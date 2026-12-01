@@ -13,12 +13,13 @@ import XCTest
 /// 99. These tests pin down the replacement's two guarantees — user/Apple-Maps rows are
 /// never touched by the seed upsert, and a seed row the user deleted (archived) is never
 /// resurrected by it.
+@MainActor
 final class RestaurantSeederTests: XCTestCase {
   private var context: ModelContext!
   private var container: ModelContainer!
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     let schema = Schema([RestaurantModel.self, VisitModel.self])
     let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
     container = try! ModelContainer(for: schema, configurations: [configuration])
@@ -26,11 +27,11 @@ final class RestaurantSeederTests: XCTestCase {
     AppSettingsStorage.resetAll()
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     context = nil
     container = nil
     AppSettingsStorage.resetAll()
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Helpers

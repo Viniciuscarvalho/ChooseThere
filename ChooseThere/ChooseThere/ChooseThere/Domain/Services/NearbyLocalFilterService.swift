@@ -48,12 +48,15 @@ struct NearbyLocalFilterService {
       filtered = filtered.filter { $0.cuisine == cuisine }
     }
 
-    // Ordenar por distância (mais próximo primeiro)
-    return filtered.sorted { r1, r2 in
-      let loc1 = CLLocation(latitude: r1.lat, longitude: r1.lng)
-      let loc2 = CLLocation(latitude: r2.lat, longitude: r2.lng)
-      return userLocation.distance(from: loc1) < userLocation.distance(from: loc2)
+    // Preencher a distância, usada pela exibição e pelo agrupamento por faixa
+    let measured = filtered.map { restaurant in
+      var measuredRestaurant = restaurant
+      measuredRestaurant.distanceKm = distance(to: restaurant, from: userCoordinate) / 1000.0
+      return measuredRestaurant
     }
+
+    // Ordenar por distância (mais próximo primeiro)
+    return measured.sorted { ($0.distanceKm ?? .infinity) < ($1.distanceKm ?? .infinity) }
   }
 
   /// Calcula a distância em metros entre o usuário e um restaurante
