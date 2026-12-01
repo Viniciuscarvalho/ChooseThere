@@ -16,7 +16,10 @@ final class SwiftDataRestaurantRepository: RestaurantRepository {
   }
 
   func fetchAll() throws -> [Restaurant] {
-    let descriptor = FetchDescriptor<RestaurantModel>(sortBy: [SortDescriptor(\RestaurantModel.name)])
+    let descriptor = FetchDescriptor<RestaurantModel>(
+      predicate: #Predicate { $0.isArchived == false },
+      sortBy: [SortDescriptor(\RestaurantModel.name)]
+    )
     let models = try context.fetch(descriptor)
     return models.map { Restaurant(from: $0) }
   }
@@ -127,9 +130,70 @@ final class SwiftDataRestaurantRepository: RestaurantRepository {
     var descriptor = FetchDescriptor<RestaurantModel>(predicate: #Predicate { $0.id == id })
     descriptor.fetchLimit = 1
     guard let model = try context.fetch(descriptor).first else { return }
-    
+
     model.externalLink = externalLink?.absoluteString
-    
+
+    try context.save()
+  }
+
+  // MARK: - CRUD
+
+  func create(_ restaurant: Restaurant) throws {
+    if try fetch(id: restaurant.id) != nil {
+      throw RestaurantRepositoryError.duplicateID(restaurant.id)
+    }
+    let model = RestaurantModel(from: restaurant)
+    context.insert(model)
+    try context.save()
+  }
+
+  func update(_ restaurant: Restaurant) throws {
+    let targetId = restaurant.id
+    var descriptor = FetchDescriptor<RestaurantModel>(predicate: #Predicate { $0.id == targetId })
+    descriptor.fetchLimit = 1
+    guard let model = try context.fetch(descriptor).first else {
+      throw RestaurantRepositoryError.notFound(restaurant.id)
+    }
+    model.apply(from: restaurant)
+    try context.save()
+  }
+
+  func delete(id: String) throws {
+    var descriptor = FetchDescriptor<RestaurantModel>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    guard let model = try context.fetch(descriptor).first else {
+      throw RestaurantRepositoryError.notFound(id)
+    }
+
+    // Seed-origin restaurants are archived, not removed, so a future reseed can never
+    // resurrect something the user deliberately deleted. User-created and
+    // Apple-Maps-saved restaurants are removed for real.
+    if model.origin == RestaurantOrigin.seed.rawValue {
+      model.isArchived = true
+    } else {
+      context.delete(model)
+    }
+    try context.save()
+  }
+
+  func archive(id: String) throws {
+    var descriptor = FetchDescriptor<RestaurantModel>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    guard let model = try context.fetch(descriptor).first else {
+      throw RestaurantRepositoryError.notFound(id)
+    }
+    model.isArchived = true
+    try context.save()
+  }
+
+  func updateImage(id: String, localFilename: String?, source: String?) throws {
+    var descriptor = FetchDescriptor<RestaurantModel>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    guard let model = try context.fetch(descriptor).first else {
+      throw RestaurantRepositoryError.notFound(id)
+    }
+    model.localImageFilename = localFilename
+    model.imageSource = source
     try context.save()
   }
 }

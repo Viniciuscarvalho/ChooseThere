@@ -120,44 +120,32 @@ struct UnifiedRestaurantCard: View {
 
   // MARK: - Item Image
 
+  /// `item` is either a `Restaurant` (real photo possible via `RestaurantImageView`) or
+  /// a transitory `NearbyPlace` (never has a locally-cached photo — just its resolved
+  /// `cuisineHint` artwork). No `AsyncImage`/network fetch either way.
   @ViewBuilder
   private var itemImage: some View {
-    if let imageURL = item.displayImageURL {
-      AsyncImage(url: imageURL) { phase in
-        switch phase {
-        case .empty:
-          ShimmerView()
-        case .success(let image):
-          image
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-        case .failure:
-          imagePlaceholder
-        @unknown default:
-          imagePlaceholder
-        }
-      }
+    if let restaurant = item as? Restaurant {
+      RestaurantImageView(restaurant: restaurant)
+        .overlay(appleMapsAccent)
+    } else if let place = item as? NearbyPlace {
+      CuisineArtworkView(
+        cuisine: place.cuisineHint ?? CuisineMapper.resolve(category: nil, tags: [], name: place.name),
+        seed: place.id
+      )
+      .overlay(appleMapsAccent)
     } else {
-      imagePlaceholder
+      CuisineArtworkView(cuisine: .outros, seed: item.displayId)
     }
   }
 
-  private var imagePlaceholder: some View {
-    // Usa o CategoryPlaceholderView para consistência visual com RestaurantCard
-    // Diferencia visualmente Apple Maps vs Minha Base através do tema de categoria
-    ZStack {
-      if item.dataSource == .appleMaps {
-        // Para Apple Maps, usa um overlay sutil para diferenciar
-        CategoryPlaceholderView(category: item.displayCategory)
-          .overlay(
-            RoundedRectangle(cornerRadius: 12)
-              .stroke(AppColors.accent.opacity(0.3), lineWidth: 1)
-          )
-      } else {
-        CategoryPlaceholderView(category: item.displayCategory)
-      }
+  /// Subtle accent stroke distinguishing Apple Maps results from Minha Base items.
+  @ViewBuilder
+  private var appleMapsAccent: some View {
+    if item.dataSource == .appleMaps {
+      RoundedRectangle(cornerRadius: 12)
+        .stroke(AppColors.accent.opacity(0.3), lineWidth: 1)
     }
-    .clipShape(RoundedRectangle(cornerRadius: 12))
   }
 
   // MARK: - Distance Formatting

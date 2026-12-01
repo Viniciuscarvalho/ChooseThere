@@ -81,22 +81,51 @@ final class LearnedPreferencesStore: LearnedPreferencesStoring {
 
   // MARK: - Migration
 
-  /// Migra preferências de versões anteriores para a versão atual
-  /// Por enquanto, apenas atualiza a versão (sem transformações de dados)
+  /// Migra preferências de versões anteriores para a versão atual.
   private func migrate(_ prefs: LearnedPreferences) -> LearnedPreferences {
-    let migratedPrefs = prefs
+    var migrated = prefs
 
-    // Placeholder para migrações futuras
-    // Exemplo de migração de v1 para v2:
-    // if prefs.version == 1 {
-    //   // Aplicar transformações necessárias
-    //   migratedPrefs.version = 2
-    // }
+    if prefs.version < 2 {
+      migrated = Self.migrateCategoryWeightsToCuisineSlugs(migrated)
+    }
 
     // Salvar após migração
-    save(migratedPrefs)
+    save(migrated)
 
-    return migratedPrefs
+    return migrated
+  }
+
+  /// v1 → v2: `categoryWeights` was keyed by raw `category` strings (whatever a
+  /// restaurant's `category` field or an Apple Maps display label happened to be —
+  /// English, Portuguese, or a slug). v2 keys it by `Cuisine.rawValue` instead, so it
+  /// lines up with how `RestaurantRandomizer` and `RatingViewModel` look weights up
+  /// post-migration (`restaurant.cuisine.rawValue`).
+  ///
+  /// Multiple old keys can resolve to the same cuisine (e.g. stray Apple Maps display
+  /// labels like "Restaurante"/"Café" that never matched any of the 9 official
+  /// categories all fall through to `.outros`) — those are **averaged**, not summed,
+  /// so the merged weight stays within `LearnedPreferences`' ±5 clamp instead of
+  /// silently exceeding it. `tagWeights` is left untouched: tags were never
+  /// category-shaped and still key additively via `matchScore`.
+  static func migrateCategoryWeightsToCuisineSlugs(_ prefs: LearnedPreferences) -> LearnedPreferences {
+    var grouped: [String: [Double]] = [:]
+    for (categoryKey, weight) in prefs.categoryWeights {
+      let cuisine = CuisineMapper.resolve(category: categoryKey, tags: [], name: "")
+      grouped[cuisine.rawValue, default: []].append(weight)
+    }
+
+    var migratedCategoryWeights: [String: Double] = [:]
+    for (cuisineRaw, weights) in grouped {
+      let average = weights.reduce(0, +) / Double(weights.count)
+      migratedCategoryWeights[cuisineRaw] = LearnedPreferences.clampWeight(average)
+    }
+
+    return LearnedPreferences(
+      version: 2,
+      tagWeights: prefs.tagWeights,
+      categoryWeights: migratedCategoryWeights,
+      updatedAt: prefs.updatedAt
+    )
   }
 }
 

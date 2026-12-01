@@ -24,6 +24,11 @@ struct RestaurantDTO: Decodable {
   let externalLink: String?
   let lat: Double?
   let lng: Double?
+  /// `Cuisine.rawValue`, e.g. "brasileira". Optional so older/partial JSON still
+  /// decodes — `RestaurantSeeder` falls back to `CuisineMapper` when absent or unknown.
+  let cuisine: String?
+  /// A single suggested dish, e.g. "Peça: Moqueca de banana-da-terra".
+  let signatureDish: String?
 }
 
 

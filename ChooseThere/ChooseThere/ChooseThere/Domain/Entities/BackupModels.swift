@@ -32,7 +32,7 @@ struct BackupV1: Codable, Equatable {
   // MARK: - Initializers
 
   init(
-    schemaVersion: Int = 1,
+    schemaVersion: Int = 2,
     createdAt: Date = Date(),
     appVersion: String? = nil,
     restaurants: [BackupRestaurant],
@@ -68,6 +68,24 @@ struct BackupRestaurant: Codable, Equatable, Identifiable {
   let ratingCount: Int?
   let ratingLastVisitedAt: Date?
 
+  // Links externos curados (ausentes em backups schema v1 — decodificam como nil)
+  let tripAdvisorURL: String?
+  let iFoodURL: String?
+  let ride99URL: String?
+  let imageURL: String?
+
+  // Taxonomia, proveniência e conteúdo adicionados no schema v2. Todos opcionais para
+  // que um backup v1 continue decodificando (chaves ausentes viram nil).
+  /// `Cuisine.rawValue`. `nil` em backups v1 — `CuisineMapper` resolve no import.
+  let cuisine: String?
+  /// `RestaurantOrigin.rawValue`. Crítico para não perder proveniência: sem isto, um
+  /// restaurante criado pelo usuário reimportado de um backup pareceria "seed" e passaria
+  /// a ser tocado pelo upsert do `RestaurantSeeder`.
+  let origin: String?
+  let isArchived: Bool?
+  let signatureDish: String?
+  let localImageFilename: String?
+
   // MARK: - Initializers
 
   init(
@@ -85,7 +103,16 @@ struct BackupRestaurant: Codable, Equatable, Identifiable {
     isFavorite: Bool,
     ratingAverage: Double? = nil,
     ratingCount: Int? = nil,
-    ratingLastVisitedAt: Date? = nil
+    ratingLastVisitedAt: Date? = nil,
+    tripAdvisorURL: String? = nil,
+    iFoodURL: String? = nil,
+    ride99URL: String? = nil,
+    imageURL: String? = nil,
+    cuisine: String? = nil,
+    origin: String? = nil,
+    isArchived: Bool? = nil,
+    signatureDish: String? = nil,
+    localImageFilename: String? = nil
   ) {
     self.id = id
     self.name = name
@@ -102,6 +129,15 @@ struct BackupRestaurant: Codable, Equatable, Identifiable {
     self.ratingAverage = ratingAverage
     self.ratingCount = ratingCount
     self.ratingLastVisitedAt = ratingLastVisitedAt
+    self.tripAdvisorURL = tripAdvisorURL
+    self.iFoodURL = iFoodURL
+    self.ride99URL = ride99URL
+    self.imageURL = imageURL
+    self.cuisine = cuisine
+    self.origin = origin
+    self.isArchived = isArchived
+    self.signatureDish = signatureDish
+    self.localImageFilename = localImageFilename
   }
 }
 

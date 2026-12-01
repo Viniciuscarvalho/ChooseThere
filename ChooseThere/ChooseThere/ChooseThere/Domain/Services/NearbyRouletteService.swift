@@ -104,8 +104,8 @@ final class NearbyRouletteService: NearbyRouletteServicing {
     // 1. Determinar raio (máximo 10km)
     let radiusKm = min(context.radiusKm ?? 10, 10)
     
-    // 2. Extrair categoria das tags desejadas (primeira tag, se houver)
-    let category = context.desiredTags.first
+    // 2. Extrair query do Apple Maps a partir da primeira cuisine desejada, se houver
+    let category = context.desiredCuisines.first?.appleMapsQuery
     
     // 3. Buscar no Apple Maps
     let cityHint: String?
@@ -245,15 +245,13 @@ final class NearbyRouletteService: NearbyRouletteServicing {
   
   /// Cria um Restaurant transitório a partir de um NearbyPlace
   private func createTransitoryRestaurant(from place: NearbyPlace) -> Restaurant {
-    // Derivar tags da categoria do Apple Maps
-    var tags: [String] = []
-    if let categoryHint = place.categoryHint, !categoryHint.isEmpty {
-      tags.append(categoryHint.lowercased())
-    }
-    
     // Extrair cidade do endereço (heurística simples)
     let city = extractCity(from: place.address) ?? ""
-    
+
+    // Nota: NÃO injetamos `categoryHint` (texto em Português, ex. "Café") em `tags` —
+    // isso poluiria o namespace de tags, que é predominantemente inglês/slug. A cuisine
+    // já resolvida (via categoria POI do MapKit ou nome do estabelecimento) é o que
+    // conta para filtragem/sorteio.
     return Restaurant(
       id: place.id,
       name: place.name,
@@ -261,14 +259,16 @@ final class NearbyRouletteService: NearbyRouletteServicing {
       address: place.address ?? "",
       city: city,
       state: "",
-      tags: tags,
+      tags: [],
       notes: "",
       externalLink: place.externalLink,
       lat: place.latitude,
       lng: place.longitude,
       isFavorite: false,
       ratingAverage: 0,
-      ratingCount: 0
+      ratingCount: 0,
+      cuisine: place.cuisineHint ?? CuisineMapper.resolve(category: nil, tags: [], name: place.name),
+      origin: .appleMaps
     )
   }
   

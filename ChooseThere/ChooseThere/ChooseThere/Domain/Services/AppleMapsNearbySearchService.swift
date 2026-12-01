@@ -64,46 +64,6 @@ enum AppleMapsSearchError: LocalizedError {
 /// Serviço de busca de lugares próximos via Apple Maps (MapKit/MKLocalSearch)
 /// Implementa cache-first strategy para reduzir chamadas repetidas
 struct AppleMapsNearbySearchService: NearbySearching {
-  // MARK: - Category Mapping
-
-  /// Mapeia categorias da aplicação para queries do Apple Maps
-  private static let categoryQueries: [String: [String]] = [
-    // Tipos de culinária
-    "japonês": ["japanese restaurant", "sushi", "ramen"],
-    "japonesa": ["japanese restaurant", "sushi", "ramen"],
-    "italiano": ["italian restaurant", "pizza", "pasta"],
-    "italiana": ["italian restaurant", "pizza", "pasta"],
-    "brasileiro": ["brazilian restaurant", "churrascaria"],
-    "brasileira": ["brazilian restaurant", "churrascaria"],
-    "mexicano": ["mexican restaurant", "tacos"],
-    "mexicana": ["mexican restaurant", "tacos"],
-    "chinês": ["chinese restaurant", "dim sum"],
-    "chinesa": ["chinese restaurant", "dim sum"],
-    "árabe": ["middle eastern restaurant", "kebab"],
-    "pizza": ["pizza", "pizzeria"],
-    "hamburger": ["burger", "hamburger"],
-    "hamburguer": ["burger", "hamburger"],
-    "hambúrguer": ["burger", "hamburger"],
-    "sushi": ["sushi", "japanese restaurant"],
-    "churrasco": ["steakhouse", "churrascaria", "bbq"],
-    "frutos do mar": ["seafood restaurant"],
-    "vegetariano": ["vegetarian restaurant", "vegan"],
-    "vegano": ["vegan restaurant", "vegetarian"],
-
-    // Tipos de estabelecimento
-    "bar": ["bar", "pub"],
-    "café": ["cafe", "coffee shop"],
-    "cafeteria": ["cafe", "coffee shop"],
-    "padaria": ["bakery"],
-    "doceria": ["dessert", "bakery", "sweets"],
-    "sorveteria": ["ice cream"],
-    "fast food": ["fast food"],
-    "food truck": ["food truck"],
-    "restaurante": ["restaurant"],
-    "bistrô": ["bistro", "restaurant"],
-    "lanchonete": ["diner", "snack bar"]
-  ]
-
   // MARK: - Search Implementation
 
   func search(
@@ -222,20 +182,19 @@ struct AppleMapsNearbySearchService: NearbySearching {
 
   // MARK: - Query Building
 
+  /// Builds the natural-language query for `MKLocalSearch`.
+  ///
+  /// `category` is expected to already be an English MapKit-ready term — callers pass
+  /// `Cuisine.appleMapsQuery` (e.g. "japanese restaurant"), not a raw Portuguese or
+  /// app-internal category string. This replaces the old `categoryQueries` dictionary,
+  /// which was keyed on Portuguese terms that no app-produced category ever actually
+  /// was, making it dead code in practice.
   private func buildSearchQuery(category: String?, cityHint: String?) -> String {
     var queryParts: [String] = []
 
-    // Adicionar categoria se disponível
-    if let category = category?.lowercased().trimmingCharacters(in: .whitespaces), !category.isEmpty {
-      if let mappedQueries = Self.categoryQueries[category] {
-        // Usar o primeiro termo mapeado
-        queryParts.append(mappedQueries[0])
-      } else {
-        // Usar categoria como está + "restaurant" para melhorar resultados
-        queryParts.append("\(category) restaurant")
-      }
+    if let category = category?.trimmingCharacters(in: .whitespaces), !category.isEmpty {
+      queryParts.append(category)
     } else {
-      // Busca genérica por restaurantes
       queryParts.append("restaurant")
     }
 
@@ -262,8 +221,15 @@ struct AppleMapsNearbySearchService: NearbySearching {
     // Construir endereço formatado
     let address = buildFormattedAddress(from: mapItem.placemark)
 
-    // Extrair categoria do MapItem (quando disponível)
+    // Extrair categoria do MapItem (quando disponível) — texto de exibição em Português
     let categoryHint = extractCategoryHint(from: mapItem)
+
+    // Resolver a Cuisine: a categoria POI do MapKit primeiro (quando suficientemente
+    // específica), com fallback para o nome do estabelecimento (ex.: "Sushi Yassu" →
+    // .japonesa mesmo que a categoria POI seja apenas ".restaurant", genérica demais).
+    let cuisineHint = mapItem.pointOfInterestCategory
+      .flatMap(mapPOICategoryToCuisine)
+      ?? CuisineMapper.resolve(category: nil, tags: [], name: name)
 
     // Construir URL para abrir no Maps
     let mapsURL = mapItem.url
@@ -274,6 +240,7 @@ struct AppleMapsNearbySearchService: NearbySearching {
       latitude: coordinate.latitude,
       longitude: coordinate.longitude,
       categoryHint: categoryHint,
+      cuisineHint: cuisineHint,
       externalLink: mapsURL,
       phoneNumber: mapItem.phoneNumber
     )
@@ -327,6 +294,24 @@ struct AppleMapsNearbySearchService: NearbySearching {
       return "Mercado"
     default:
       return "Estabelecimento"
+    }
+  }
+
+  /// Maps a MapKit POI category to a `Cuisine`, only when confident enough to be
+  /// useful. Returns `nil` for `.restaurant` (too generic) and for anything not
+  /// explicitly covered, so the caller's name-token fallback via `CuisineMapper` gets a
+  /// chance to do better (e.g. a `.foodMarket` item literally named "Padaria Central"
+  /// still resolves to `.brunch`) before anything settles for `.outros`.
+  private func mapPOICategoryToCuisine(_ category: MKPointOfInterestCategory) -> Cuisine? {
+    switch category {
+    case .cafe:
+      return .cafeteria
+    case .bakery:
+      return .brunch
+    case .brewery, .winery, .nightlife:
+      return .bar
+    default:
+      return nil
     }
   }
 

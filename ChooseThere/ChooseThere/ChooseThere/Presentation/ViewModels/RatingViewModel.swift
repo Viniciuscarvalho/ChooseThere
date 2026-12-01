@@ -121,11 +121,14 @@ final class RatingViewModel {
         }
 
         // Aplicar aprendizado com os dados do restaurante
-        // O serviço já verifica internamente se learningEnabled está ativo
+        // O serviço já verifica internamente se learningEnabled está ativo.
+        // Nota: usamos `cuisine.rawValue`, não `restaurant.category` (o valor bruto
+        // inglês/slug) — os pesos de categoria aprendidos são chaveados por Cuisine
+        // desde o schema v2, para casar com o que `RestaurantRandomizer` consulta.
         preferenceLearningService.applyRating(
           rating: visit.rating,
           tags: restaurant.tags,
-          category: restaurant.category
+          category: restaurant.cuisine.rawValue
         )
       } catch {
         // Falha silenciosa: não queremos que erro no aprendizado quebre a avaliação

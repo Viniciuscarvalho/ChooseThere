@@ -94,20 +94,20 @@ final class NearbyLocalFilterServiceTests: XCTestCase {
     XCTAssertEqual(result[2].id, "far")
   }
 
-  // MARK: - Category Filter Tests
+  // MARK: - Cuisine Filter Tests
 
-  func testFilterByCategoryIncludesMatchingRestaurants() {
+  func testFilterByCuisineIncludesOnlyMatchingRestaurants() {
     let restaurants = [
-      makeRestaurant(id: "japanese1", category: "Japonês", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "italian", category: "Italiano", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "japanese2", category: "Comida Japonesa", lat: -23.5640, lng: -46.6545)
+      makeRestaurant(id: "japanese1", cuisine: .japonesa, lat: -23.5640, lng: -46.6545),
+      makeRestaurant(id: "italian", cuisine: .italiana, lat: -23.5640, lng: -46.6545),
+      makeRestaurant(id: "japanese2", cuisine: .japonesa, lat: -23.5640, lng: -46.6545)
     ]
 
     let result = service.filter(
       restaurants: restaurants,
       userCoordinate: paulistaCoordinate,
       radiusKm: 5,
-      category: "japonês"
+      cuisine: .japonesa
     )
 
     XCTAssertEqual(result.count, 2)
@@ -115,67 +115,17 @@ final class NearbyLocalFilterServiceTests: XCTestCase {
     XCTAssertTrue(result.contains { $0.id == "japanese2" })
   }
 
-  func testFilterByCategoryIsCaseInsensitive() {
+  func testFilterWithNilCuisineIncludesAll() {
     let restaurants = [
-      makeRestaurant(id: "a", category: "JAPONÊS", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "b", category: "japonês", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "c", category: "Japonês", lat: -23.5640, lng: -46.6545)
+      makeRestaurant(id: "a", cuisine: .japonesa, lat: -23.5640, lng: -46.6545),
+      makeRestaurant(id: "b", cuisine: .italiana, lat: -23.5640, lng: -46.6545)
     ]
 
     let result = service.filter(
       restaurants: restaurants,
       userCoordinate: paulistaCoordinate,
       radiusKm: 5,
-      category: "JaPonÊS"
-    )
-
-    XCTAssertEqual(result.count, 3)
-  }
-
-  func testFilterByCategoryAlsoMatchesTags() {
-    let restaurants = [
-      makeRestaurant(id: "a", category: "Bar", tags: ["sushi", "japonês"], lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "b", category: "Restaurante", tags: ["italiano"], lat: -23.5640, lng: -46.6545)
-    ]
-
-    let result = service.filter(
-      restaurants: restaurants,
-      userCoordinate: paulistaCoordinate,
-      radiusKm: 5,
-      category: "sushi"
-    )
-
-    XCTAssertEqual(result.count, 1)
-    XCTAssertEqual(result.first?.id, "a")
-  }
-
-  func testFilterWithNilCategoryIncludesAll() {
-    let restaurants = [
-      makeRestaurant(id: "a", category: "Japonês", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "b", category: "Italiano", lat: -23.5640, lng: -46.6545)
-    ]
-
-    let result = service.filter(
-      restaurants: restaurants,
-      userCoordinate: paulistaCoordinate,
-      radiusKm: 5,
-      category: nil
-    )
-
-    XCTAssertEqual(result.count, 2)
-  }
-
-  func testFilterWithEmptyCategoryIncludesAll() {
-    let restaurants = [
-      makeRestaurant(id: "a", category: "Japonês", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "b", category: "Italiano", lat: -23.5640, lng: -46.6545)
-    ]
-
-    let result = service.filter(
-      restaurants: restaurants,
-      userCoordinate: paulistaCoordinate,
-      radiusKm: 5,
-      category: ""
+      cuisine: nil
     )
 
     XCTAssertEqual(result.count, 2)
@@ -183,18 +133,18 @@ final class NearbyLocalFilterServiceTests: XCTestCase {
 
   // MARK: - Combined Filters Tests
 
-  func testFilterCombinesRadiusAndCategory() {
+  func testFilterCombinesRadiusAndCuisine() {
     let restaurants = [
-      makeRestaurant(id: "close-japanese", category: "Japonês", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "close-italian", category: "Italiano", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "far-japanese", category: "Japonês", lat: -23.70, lng: -46.80)
+      makeRestaurant(id: "close-japanese", cuisine: .japonesa, lat: -23.5640, lng: -46.6545),
+      makeRestaurant(id: "close-italian", cuisine: .italiana, lat: -23.5640, lng: -46.6545),
+      makeRestaurant(id: "far-japanese", cuisine: .japonesa, lat: -23.70, lng: -46.80)
     ]
 
     let result = service.filter(
       restaurants: restaurants,
       userCoordinate: paulistaCoordinate,
       radiusKm: 3,
-      category: "japonês"
+      cuisine: .japonesa
     )
 
     XCTAssertEqual(result.count, 1)
@@ -233,6 +183,7 @@ final class NearbyLocalFilterServiceTests: XCTestCase {
     id: String,
     category: String = "Restaurante",
     tags: [String] = [],
+    cuisine: Cuisine? = nil,
     lat: Double,
     lng: Double
   ) -> Restaurant {
@@ -255,7 +206,8 @@ final class NearbyLocalFilterServiceTests: XCTestCase {
       applePlaceAddress: nil,
       ratingAverage: 0,
       ratingCount: 0,
-      ratingLastVisitedAt: nil
+      ratingLastVisitedAt: nil,
+      cuisine: cuisine ?? CuisineMapper.resolve(category: category, tags: tags, name: "Test \(id)")
     )
   }
 }

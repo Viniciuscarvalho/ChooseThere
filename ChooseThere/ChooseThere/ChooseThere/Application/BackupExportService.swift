@@ -92,7 +92,7 @@ final class BackupExportService: BackupExporting {
     // 5. Criar BackupV1
     let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
     let backup = BackupV1(
-      schemaVersion: 1,
+      schemaVersion: 2,
       createdAt: Date(),
       appVersion: appVersion,
       restaurants: backupRestaurants,
@@ -131,7 +131,16 @@ final class BackupExportService: BackupExporting {
       isFavorite: restaurant.isFavorite,
       ratingAverage: restaurant.ratingAverage,
       ratingCount: restaurant.ratingCount,
-      ratingLastVisitedAt: restaurant.ratingLastVisitedAt
+      ratingLastVisitedAt: restaurant.ratingLastVisitedAt,
+      tripAdvisorURL: restaurant.tripAdvisorURL?.absoluteString,
+      iFoodURL: restaurant.iFoodURL?.absoluteString,
+      ride99URL: restaurant.ride99URL?.absoluteString,
+      imageURL: restaurant.imageURL?.absoluteString,
+      cuisine: restaurant.cuisine.rawValue,
+      origin: restaurant.origin.rawValue,
+      isArchived: restaurant.isArchived,
+      signatureDish: restaurant.signatureDish,
+      localImageFilename: restaurant.localImageFilename
     )
   }
 

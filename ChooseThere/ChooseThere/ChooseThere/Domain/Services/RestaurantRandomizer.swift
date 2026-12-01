@@ -45,22 +45,17 @@ struct RestaurantRandomizer: RestaurantRandomizerProtocol {
       // Exclude already drawn restaurants
       guard !excludeRestaurantIDs.contains(r.id) else { return false }
 
-      // Desired tags: at least one match (if specified)
-      if !context.desiredTags.isEmpty {
-        let restaurantTags = Set(r.tags.map { $0.lowercased() })
-        let desired = context.desiredTags.map { $0.lowercased() }
-        if !desired.contains(where: { restaurantTags.contains($0) }) {
-          return false
-        }
+      // Desired cuisine: the restaurant's cuisine must be one of the desired set (if
+      // specified). Matches on `r.cuisine`, which is resolved category-first — unlike
+      // the old tag-only check, a restaurant is never invisible here just because its
+      // (often inconsistent) tags disagree with its category.
+      if !context.desiredCuisines.isEmpty {
+        guard context.desiredCuisines.contains(r.cuisine) else { return false }
       }
 
-      // Avoid tags: none should match
-      if !context.avoidTags.isEmpty {
-        let restaurantTags = Set(r.tags.map { $0.lowercased() })
-        let avoid = context.avoidTags.map { $0.lowercased() }
-        if avoid.contains(where: { restaurantTags.contains($0) }) {
-          return false
-        }
+      // Avoid cuisine: the restaurant's cuisine must not be in the avoid set.
+      if !context.avoidCuisines.isEmpty {
+        guard !context.avoidCuisines.contains(r.cuisine) else { return false }
       }
 
       // Radius filter (requires user location and valid lat/lng)
@@ -129,7 +124,7 @@ struct RestaurantRandomizer: RestaurantRandomizerProtocol {
       return candidates.randomElement(using: &gen)
     }
 
-    let weights = candidates.map { prefs.sortingWeight(tags: $0.tags, category: $0.category) }
+    let weights = candidates.map { prefs.sortingWeight(tags: $0.tags, category: $0.cuisine.rawValue) }
     return pickWeighted(from: candidates, weights: weights, using: &gen)
   }
 

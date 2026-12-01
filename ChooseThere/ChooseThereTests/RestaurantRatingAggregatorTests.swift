@@ -86,6 +86,33 @@ final class MockRatingRepository: RestaurantRepository {
     if let error = error { throw error }
     // No-op for tests
   }
+
+  func create(_ restaurant: Restaurant) throws {
+    if let error = error { throw error }
+    restaurants.append(restaurant)
+  }
+
+  func update(_ restaurant: Restaurant) throws {
+    if let error = error { throw error }
+    guard let index = restaurants.firstIndex(where: { $0.id == restaurant.id }) else { return }
+    restaurants[index] = restaurant
+  }
+
+  func delete(id: String) throws {
+    if let error = error { throw error }
+    restaurants.removeAll { $0.id == id }
+  }
+
+  func archive(id: String) throws {
+    if let error = error { throw error }
+    guard let index = restaurants.firstIndex(where: { $0.id == id }) else { return }
+    restaurants[index].isArchived = true
+  }
+
+  func updateImage(id: String, localFilename: String?, source: String?) throws {
+    if let error = error { throw error }
+    // No-op for tests
+  }
 }
 
 // MARK: - Test Fixtures

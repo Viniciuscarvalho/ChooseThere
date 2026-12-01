@@ -109,24 +109,24 @@ final class NearbyModeViewModel {
     }
   }
 
-  /// Categoria/tipo selecionado (legacy, usado para query no Apple Maps)
-  var selectedCategory: String? {
+  /// Cuisine selecionada (legacy, usado para query no Apple Maps e filtro local)
+  var selectedCuisine: Cuisine? {
     didSet {
-      AppSettingsStorage.nearbyLastCategory = selectedCategory
+      AppSettingsStorage.nearbyLastCategory = selectedCuisine?.rawValue
     }
   }
-  
-  /// Tags desejadas para o sorteio (unificado com modo "Minha Lista")
-  var selectedTags: Set<String> {
+
+  /// Cuisines desejadas para o sorteio (unificado com modo "Minha Lista")
+  var selectedCuisines: Set<Cuisine> {
     didSet {
-      AppSettingsStorage.nearbySelectedTags = selectedTags
+      AppSettingsStorage.nearbySelectedTags = Set(selectedCuisines.map(\.rawValue))
     }
   }
-  
-  /// Tags a evitar para o sorteio (unificado com modo "Minha Lista")
-  var avoidTags: Set<String> {
+
+  /// Cuisines a evitar para o sorteio (unificado com modo "Minha Lista")
+  var avoidCuisines: Set<Cuisine> {
     didSet {
-      AppSettingsStorage.nearbyAvoidTags = avoidTags
+      AppSettingsStorage.nearbyAvoidTags = Set(avoidCuisines.map(\.rawValue))
     }
   }
   
@@ -199,10 +199,10 @@ final class NearbyModeViewModel {
     self.appleMapsService = appleMapsService
     self.randomizer = randomizer
     self.radiusKm = AppSettingsStorage.nearbyRadiusKm
-    self.selectedCategory = AppSettingsStorage.nearbyLastCategory
+    self.selectedCuisine = AppSettingsStorage.nearbyLastCategory.flatMap(Cuisine.init(rawValue:))
     self.source = AppSettingsStorage.nearbySource
-    self.selectedTags = AppSettingsStorage.nearbySelectedTags
-    self.avoidTags = AppSettingsStorage.nearbyAvoidTags
+    self.selectedCuisines = Set(AppSettingsStorage.nearbySelectedTags.compactMap(Cuisine.init(rawValue:)))
+    self.avoidCuisines = Set(AppSettingsStorage.nearbyAvoidTags.compactMap(Cuisine.init(rawValue:)))
     self.ratingPriority = AppSettingsStorage.nearbyRatingPriority
   }
 
@@ -310,12 +310,12 @@ final class NearbyModeViewModel {
         cityFiltered = allRestaurants
       }
 
-      // Aplicar filtro de distância e categoria
+      // Aplicar filtro de distância e cuisine
       let filtered = filterService.filter(
         restaurants: cityFiltered,
         userCoordinate: userCoordinate,
         radiusKm: radiusKm,
-        category: selectedCategory
+        cuisine: selectedCuisine
       )
 
       nearbyRestaurants = filtered
@@ -345,7 +345,7 @@ final class NearbyModeViewModel {
     do {
       let places = try await appleMapsService.search(
         radiusKm: radiusKm,
-        category: selectedCategory,
+        category: selectedCuisine?.appleMapsQuery,
         userCoordinate: userCoordinate,
         cityHint: cityHint
       )
@@ -399,12 +399,12 @@ final class NearbyModeViewModel {
         restaurant.state.lowercased() == "sp"
       }
 
-      // Aplicar filtro de distância e categoria
+      // Aplicar filtro de distância e cuisine
       let filtered = filterService.filter(
         restaurants: cityFiltered,
         userCoordinate: userCoordinate,
         radiusKm: radiusKm,
-        category: selectedCategory
+        cuisine: selectedCuisine
       )
 
       nearbyRestaurants = filtered
@@ -454,7 +454,7 @@ final class NearbyModeViewModel {
     do {
       let places = try await appleMapsService.searchWithoutCache(
         radiusKm: radiusKm,
-        category: selectedCategory,
+        category: selectedCuisine?.appleMapsQuery,
         userCoordinate: coordinate,
         cityHint: cityHint
       )
@@ -580,42 +580,42 @@ final class NearbyModeViewModel {
   // MARK: - Preference Context Builder
   
   /// Monta um PreferenceContext a partir dos filtros ativos no modo "Perto de mim".
-  /// - Returns: PreferenceContext preenchido com tags, raio e localização
+  /// - Returns: PreferenceContext preenchido com cuisines, raio e localização
   func buildPreferenceContext() -> PreferenceContext {
-    var desiredTags = selectedTags
-    
-    // Se há uma categoria selecionada (legacy), usá-la também como tag desejada
-    if let category = selectedCategory, !category.isEmpty {
-      desiredTags.insert(category.lowercased())
+    var desired = selectedCuisines
+
+    // Se há uma cuisine selecionada (legacy), usá-la também como desejada
+    if let cuisine = selectedCuisine {
+      desired.insert(cuisine)
     }
-    
+
     return PreferenceContext(
-      desiredTags: desiredTags,
-      avoidTags: avoidTags,
+      desiredCuisines: desired,
+      avoidCuisines: avoidCuisines,
       radiusKm: radiusKm,
       priceTier: nil,
       userLocation: lastUserCoordinate ?? locationManager.currentLocation,
       ratingPriority: ratingPriority
     )
   }
-  
-  // MARK: - Tag Manipulation
-  
-  /// Alterna uma tag na lista de tags desejadas
-  func toggleTag(_ tag: String) {
-    if selectedTags.contains(tag) {
-      selectedTags.remove(tag)
+
+  // MARK: - Cuisine Manipulation
+
+  /// Alterna uma cuisine na lista de cuisines desejadas
+  func toggleCuisine(_ cuisine: Cuisine) {
+    if selectedCuisines.contains(cuisine) {
+      selectedCuisines.remove(cuisine)
     } else {
-      selectedTags.insert(tag)
+      selectedCuisines.insert(cuisine)
     }
   }
-  
-  /// Alterna uma tag na lista de tags a evitar
-  func toggleAvoidTag(_ tag: String) {
-    if avoidTags.contains(tag) {
-      avoidTags.remove(tag)
+
+  /// Alterna uma cuisine na lista de cuisines a evitar
+  func toggleAvoidCuisine(_ cuisine: Cuisine) {
+    if avoidCuisines.contains(cuisine) {
+      avoidCuisines.remove(cuisine)
     } else {
-      avoidTags.insert(tag)
+      avoidCuisines.insert(cuisine)
     }
   }
 

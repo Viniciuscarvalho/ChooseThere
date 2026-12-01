@@ -16,7 +16,11 @@ struct NearbyPlaceCard: View {
   let distance: Double? // em km, opcional
   let onTap: () -> Void
   let onRouteAction: () -> Void
-  
+  /// `true` once this place has already been saved to "Minha Base" — shows a checkmark
+  /// and disables the button instead of letting the user create a duplicate.
+  var isSaved: Bool = false
+  var onSave: () -> Void = {}
+
   // MARK: - Constants
   
   private let imageHeight: CGFloat = 100
@@ -230,29 +234,30 @@ struct NearbyPlaceCard: View {
     .accessibilityHint("Abre a rota para este lugar no Apple Maps")
   }
   
-  // MARK: - Save Button (visual only for now)
-  
+  // MARK: - Save Button
+
   private var saveButton: some View {
     Button {
-      onTap() // Abre detalhes onde pode salvar
+      onSave()
     } label: {
       HStack(spacing: 5) {
-        Image(systemName: "plus.circle.fill")
+        Image(systemName: isSaved ? "checkmark.circle.fill" : "plus.circle.fill")
           .font(.system(size: 11, weight: .semibold))
-        
-        Text("Salvar")
+
+        Text(isSaved ? "Salvo" : "Salvar")
           .font(.caption.weight(.semibold))
       }
-      .foregroundStyle(AppColors.accent)
+      .foregroundStyle(isSaved ? AppColors.success : AppColors.accent)
       .padding(.horizontal, 12)
       .padding(.vertical, 8)
-      .background(AppColors.accent.opacity(0.12))
+      .background((isSaved ? AppColors.success : AppColors.accent).opacity(0.12))
       .clipShape(Capsule())
     }
     .buttonStyle(.plain)
+    .disabled(isSaved)
     .frame(minWidth: 44, minHeight: 36)
-    .accessibilityLabel("Salvar na minha base")
-    .accessibilityHint("Adiciona este lugar à sua lista de restaurantes")
+    .accessibilityLabel(isSaved ? "Já salvo na minha base" : "Salvar na minha base")
+    .accessibilityHint(isSaved ? "Este lugar já está na sua lista" : "Adiciona este lugar à sua lista de restaurantes")
   }
 }
 

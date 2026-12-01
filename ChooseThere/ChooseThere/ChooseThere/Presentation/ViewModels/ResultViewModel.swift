@@ -86,11 +86,37 @@ final class ResultViewModel {
         Task {
           await enrichLocationIfNeeded()
         }
+        // Buscar uma foto Look Around em background, uma única vez por restaurante —
+        // esta é exatamente a chamada "oportunista, uma tela por vez" que o serviço espera.
+        Task {
+          await fetchLookAroundImageIfNeeded()
+        }
       }
     } catch {
       errorMessage = "Erro ao carregar restaurante."
     }
     isLoading = false
+  }
+
+  /// Busca uma foto Look Around para o restaurante exibido, uma única vez. Não faz nada
+  /// se já existe uma imagem local (real ou não) — evita rebuscar a cada visita à tela.
+  private func fetchLookAroundImageIfNeeded() async {
+    guard let r = restaurant, r.localImageFilename == nil else { return }
+
+    guard let filename = await LookAroundSnapshotService.shared.fetchSnapshot(for: r) else {
+      return // Sem cobertura Look Around nesse local — caso comum, não é erro.
+    }
+
+    do {
+      try restaurantRepository.updateImage(id: r.id, localFilename: filename, source: "lookAround")
+      if let updated = try? restaurantRepository.fetch(id: restaurantId) {
+        restaurant = updated
+      }
+    } catch {
+      // Falha silenciosa: a foto já foi salva em disco pelo RestaurantImageStore, mas
+      // não conseguimos persistir a referência. Não é crítico o suficiente para
+      // interromper a tela de resultado.
+    }
   }
   
   /// Enriquece a localização do restaurante se ainda não foi resolvida

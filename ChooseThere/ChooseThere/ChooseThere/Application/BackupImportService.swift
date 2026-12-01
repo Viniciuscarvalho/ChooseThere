@@ -98,6 +98,12 @@ final class BackupImportService: BackupImporting {
     // 5. Salvar mudanças
     try context.save()
 
+    // 6. Resetar a versão do seed: replaceAll acabou de apagar as linhas seed-origin
+    // junto com tudo mais, então o próximo lançamento deve rodar o upsert do
+    // RestaurantSeeder de novo para sincronizar o catálogo com o que veio do backup
+    // (em vez de ficar "seedVersion satisfeita" com um catálogo que não existe mais).
+    AppSettingsStorage.seedVersion = 0
+
     return BackupImportResult(
       importedRestaurants: importedRestaurants,
       updatedRestaurants: 0,
@@ -171,7 +177,13 @@ final class BackupImportService: BackupImporting {
   // MARK: - Conversion Methods
 
   private func convertToRestaurantModel(_ backup: BackupRestaurant) -> RestaurantModel {
-    RestaurantModel(
+    // A v1 backup has no `cuisine`/`origin` — resolve cuisine via CuisineMapper and
+    // default origin to `.seed` (matching the pre-v2 assumption that everything in a
+    // backup was catalog content). A v2 backup always carries both explicitly.
+    let cuisine = backup.cuisine.flatMap(Cuisine.init(rawValue:))
+      ?? CuisineMapper.resolve(category: backup.category, tags: backup.tags, name: backup.name)
+
+    return RestaurantModel(
       id: backup.id,
       name: backup.name,
       category: backup.category,
@@ -190,7 +202,18 @@ final class BackupImportService: BackupImporting {
       applePlaceAddress: nil,
       ratingAverage: backup.ratingAverage ?? 0,
       ratingCount: backup.ratingCount ?? 0,
-      ratingLastVisitedAt: backup.ratingLastVisitedAt
+      ratingLastVisitedAt: backup.ratingLastVisitedAt,
+      tripAdvisorURL: backup.tripAdvisorURL,
+      iFoodURL: backup.iFoodURL,
+      ride99URL: backup.ride99URL,
+      imageURL: backup.imageURL,
+      cuisineRaw: cuisine.rawValue,
+      origin: backup.origin ?? RestaurantOrigin.seed.rawValue,
+      isArchived: backup.isArchived ?? false,
+      signatureDish: backup.signatureDish
+      // localImageFilename intentionally left nil: the referenced file (a cached Look
+      // Around snapshot) is not itself in the backup and would not exist on the
+      // restoring device. It will simply be re-fetched opportunistically.
     )
   }
 
@@ -221,6 +244,20 @@ final class BackupImportService: BackupImporting {
     if let lastVisited = backup.ratingLastVisitedAt {
       model.ratingLastVisitedAt = lastVisited
     }
+    // Links externos e conteúdo curado (schema v2)
+    model.tripAdvisorURL = backup.tripAdvisorURL
+    model.iFoodURL = backup.iFoodURL
+    model.ride99URL = backup.ride99URL
+    model.imageURL = backup.imageURL
+    if let signatureDish = backup.signatureDish {
+      model.signatureDish = signatureDish
+    }
+    let cuisine = backup.cuisine.flatMap(Cuisine.init(rawValue:))
+      ?? CuisineMapper.resolve(category: backup.category, tags: backup.tags, name: backup.name)
+    model.cuisineRaw = cuisine.rawValue
+    // origin e isArchived não são sobrescritos aqui: mergeByID atualiza um restaurante
+    // já existente, cuja proveniência e status de arquivamento locais devem prevalecer
+    // sobre o que veio do backup.
   }
 
   private func convertToVisitModel(_ backup: BackupVisit) -> VisitModel {

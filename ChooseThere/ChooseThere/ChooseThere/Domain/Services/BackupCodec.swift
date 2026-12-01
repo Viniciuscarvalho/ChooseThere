@@ -69,7 +69,7 @@ struct BackupCodec: BackupCoding {
   static let minimumSupportedVersion = 1
 
   /// Versão máxima suportada do schema
-  static let maximumSupportedVersion = 1
+  static let maximumSupportedVersion = 2
 
   /// Nome padrão do arquivo de backup
   static let defaultFileName = "chooseThere_backup.json"

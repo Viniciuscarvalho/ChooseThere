@@ -28,8 +28,15 @@ struct NearbyPlace: Identifiable, Equatable, Hashable, Codable {
   /// Longitude
   let longitude: Double
 
-  /// Dica de categoria (derivada do MapKit quando disponível)
+  /// Dica de categoria (derivada do MapKit quando disponível) — texto de exibição
+  /// em Português, usado apenas para UI (badges/labels), nunca para filtragem.
   let categoryHint: String?
+
+  /// Cuisine resolvida a partir da categoria POI do MapKit (ou, na falta dela, do nome
+  /// do estabelecimento). `nil` apenas em `NearbyPlace`s antigos vindos do cache em
+  /// disco anteriores à introdução deste campo — consumidores devem tratar `nil` como
+  /// "resolver via CuisineMapper a partir do nome", nunca como `.outros` direto.
+  let cuisineHint: Cuisine?
 
   /// URL externa para abrir no Maps (opcional)
   let externalLink: URL?
@@ -56,6 +63,7 @@ struct NearbyPlace: Identifiable, Equatable, Hashable, Codable {
     latitude: Double,
     longitude: Double,
     categoryHint: String? = nil,
+    cuisineHint: Cuisine? = nil,
     externalLink: URL? = nil,
     phoneNumber: String? = nil,
     distanceKm: Double? = nil
@@ -66,6 +74,7 @@ struct NearbyPlace: Identifiable, Equatable, Hashable, Codable {
     self.latitude = latitude
     self.longitude = longitude
     self.categoryHint = categoryHint
+    self.cuisineHint = cuisineHint
     self.externalLink = externalLink
     self.phoneNumber = phoneNumber
     self.distanceKm = distanceKm
@@ -78,6 +87,7 @@ struct NearbyPlace: Identifiable, Equatable, Hashable, Codable {
     latitude: Double,
     longitude: Double,
     categoryHint: String? = nil,
+    cuisineHint: Cuisine? = nil,
     externalLink: URL? = nil,
     phoneNumber: String? = nil,
     distanceKm: Double? = nil
@@ -94,6 +104,7 @@ struct NearbyPlace: Identifiable, Equatable, Hashable, Codable {
       latitude: latitude,
       longitude: longitude,
       categoryHint: categoryHint,
+      cuisineHint: cuisineHint,
       externalLink: externalLink,
       phoneNumber: phoneNumber,
       distanceKm: distanceKm

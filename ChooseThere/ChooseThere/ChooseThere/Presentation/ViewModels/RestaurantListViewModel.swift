@@ -9,13 +9,16 @@ import Combine
 import Foundation
 import Observation
 
+@MainActor
 @Observable
 final class RestaurantListViewModel {
   // MARK: - Published State
 
   private(set) var restaurants: [Restaurant] = []
   private(set) var filteredRestaurants: [Restaurant] = []
-  private(set) var categories: [String] = []
+  /// Cuisines present in the loaded restaurants, sorted for stable chip rendering. At
+  /// most 10 values (the whole taxonomy).
+  private(set) var availableCuisines: [Cuisine] = []
   private(set) var isLoading = false
   private(set) var errorMessage: String?
 
@@ -23,7 +26,7 @@ final class RestaurantListViewModel {
     didSet { applyFilters() }
   }
 
-  var selectedCategory: String? = nil {
+  var selectedCuisine: Cuisine? = nil {
     didSet { applyFilters() }
   }
 
@@ -37,11 +40,15 @@ final class RestaurantListViewModel {
 
   init(
     restaurantRepository: RestaurantRepository,
-    appleMapsService: AppleMapsNearbySearchService = AppleMapsNearbySearchService(),
+    appleMapsService: AppleMapsNearbySearchService? = nil,
     cityGeocodingService: CityGeocodingService.Type = CityGeocodingService.self
   ) {
     self.restaurantRepository = restaurantRepository
-    self.appleMapsService = appleMapsService
+    // Construído no corpo do init (não como valor default do parâmetro) para que a
+    // chamada ao inicializador main-actor-isolated de AppleMapsNearbySearchService
+    // ocorra dentro do contexto MainActor desta classe, evitando o aviso do compilador
+    // sobre isolamento em um contexto síncrono não isolado.
+    self.appleMapsService = appleMapsService ?? AppleMapsNearbySearchService()
     self.cityGeocodingService = cityGeocodingService
   }
 
@@ -74,7 +81,7 @@ final class RestaurantListViewModel {
         
         await MainActor.run {
           restaurants = allRestaurants
-          extractCategories()
+          extractCuisines()
           applyFilters()
           isLoading = false
         }
@@ -129,13 +136,15 @@ final class RestaurantListViewModel {
           applePlaceAddress: place.address,
           ratingAverage: 0,
           ratingCount: 0,
-          ratingLastVisitedAt: nil
+          ratingLastVisitedAt: nil,
+          cuisine: place.cuisineHint ?? CuisineMapper.resolve(category: nil, tags: [], name: place.name),
+          origin: .appleMaps
         )
       }
-      
+
       await MainActor.run {
         restaurants = restaurantsFromPlaces
-        extractCategories()
+        extractCuisines()
         applyFilters()
         isLoading = false
       }
@@ -163,29 +172,54 @@ final class RestaurantListViewModel {
     }
   }
 
+  // MARK: - CRUD
+
+  /// Removes `restaurant` from the visible list. Seed-origin rows are archived, not
+  /// hard-deleted — see `RestaurantRepository.delete(id:)` — so this always calls the
+  /// same repository method regardless of origin and just reflects the result locally.
+  func deleteRestaurant(_ restaurant: Restaurant) {
+    do {
+      try restaurantRepository.delete(id: restaurant.id)
+      restaurants.removeAll { $0.id == restaurant.id }
+      extractCuisines()
+      applyFilters()
+    } catch {
+      errorMessage = "Erro ao excluir restaurante"
+    }
+  }
+
+  /// Re-fetches everything from the repository — used after the create/edit sheet
+  /// saves, since `RestaurantEditorViewModel` writes directly through the repository
+  /// rather than duplicating create/update logic here.
+  func reload() {
+    loadRestaurants()
+  }
+
   // MARK: - Private Methods
 
-  private func extractCategories() {
-    let allCategories = Set(restaurants.map { $0.category })
-    categories = allCategories.sorted()
+  private func extractCuisines() {
+    availableCuisines = restaurants.map(\.cuisine).sortedUnique()
   }
 
   private func applyFilters() {
     var result = restaurants
 
-    // Filter by search text
+    // Filter by search text — still free-text against name/category/tags. Also matches
+    // the Portuguese cuisine display name so searching "japonesa" finds sushi places
+    // even though the raw `category`/`tags` fields are still English/slug internally.
     if !searchText.isEmpty {
       let lowercased = searchText.lowercased()
       result = result.filter { restaurant in
         restaurant.name.lowercased().contains(lowercased) ||
         restaurant.category.lowercased().contains(lowercased) ||
-        restaurant.tags.contains { $0.lowercased().contains(lowercased) }
+        restaurant.tags.contains { $0.lowercased().contains(lowercased) } ||
+        restaurant.cuisine.displayName.lowercased().contains(lowercased)
       }
     }
 
-    // Filter by category
-    if let category = selectedCategory {
-      result = result.filter { $0.category == category }
+    // Filter by cuisine
+    if let cuisine = selectedCuisine {
+      result = result.filter { $0.cuisine == cuisine }
     }
 
     // Sort by name
@@ -194,12 +228,12 @@ final class RestaurantListViewModel {
     filteredRestaurants = result
   }
 
-  /// Retorna restaurantes agrupados por categoria
-  func groupedByCategory() -> [(category: String, restaurants: [Restaurant])] {
-    let grouped = Dictionary(grouping: filteredRestaurants) { $0.category }
+  /// Retorna restaurantes agrupados por cuisine
+  func groupedByCuisine() -> [(cuisine: Cuisine, restaurants: [Restaurant])] {
+    let grouped = Dictionary(grouping: filteredRestaurants) { $0.cuisine }
     return grouped
-      .map { (category: $0.key, restaurants: $0.value) }
-      .sorted { $0.category < $1.category }
+      .map { (cuisine: $0.key, restaurants: $0.value) }
+      .sorted { $0.cuisine.sortOrder < $1.cuisine.sortOrder }
   }
 }
 

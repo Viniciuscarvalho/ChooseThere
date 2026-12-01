@@ -19,6 +19,7 @@ struct PreferencesView: View {
   @State private var locationManager = LocationManager()
   @State private var showNoResultsAlert = false
   @State private var enrichmentManager = LocationEnrichmentManager()
+  @State private var lookAroundManager = LookAroundBatchManager()
   @State private var showToolsSection = false
   @State private var showingSettings = false
   @State private var searchMode: SearchMode = AppSettingsStorage.searchMode
@@ -459,60 +460,6 @@ struct PreferencesView: View {
     )
   }
 
-  private func nearbyRestaurantCardNew(
-    restaurant: Restaurant,
-    nearbyVM: NearbyModeViewModel,
-    linkOpener: ExternalLinkOpener
-  ) -> some View {
-    let distanceKm = nearbyVM.distanceKm(to: restaurant)
-    
-    return RestaurantCard(
-      restaurant: restaurant,
-      distance: distanceKm,
-      onTap: {
-        router.pushOverlay(.result(restaurantId: restaurant.id))
-      },
-      onQuickAction: { action in
-        handleNearbyQuickAction(action, for: restaurant, linkOpener: linkOpener)
-      }
-    )
-  }
-  
-  /// Handler for RestaurantCard using QuickAction
-  private func handleNearbyQuickAction(
-    _ action: QuickAction,
-    for restaurant: Restaurant,
-    linkOpener: ExternalLinkOpener
-  ) {
-    switch action {
-    case .tripAdvisor:
-      if let url = restaurant.tripAdvisorURL {
-        linkOpener.openTripAdvisor(url: url)
-      }
-    case .iFood:
-      if let url = restaurant.iFoodURL {
-        linkOpener.openIFood(url: url)
-      }
-    case .rideOrRoute:
-      linkOpener.openRideOrRoute(
-        ride99URL: restaurant.ride99URL,
-        restaurantName: restaurant.name,
-        latitude: restaurant.lat,
-        longitude: restaurant.lng
-      )
-    case .searchTripAdvisor:
-      linkOpener.searchTripAdvisor(
-        restaurantName: restaurant.name,
-        city: restaurant.city
-      )
-    case .searchIFood:
-      linkOpener.searchIFood(
-        restaurantName: restaurant.name,
-        city: restaurant.city
-      )
-    }
-  }
-
   /// Handler for UnifiedRestaurantCard using ExternalAction
   private func handleNearbyExternalAction(
     _ action: ExternalAction,
@@ -677,29 +624,6 @@ struct PreferencesView: View {
     }
   }
 
-  private func appleMapsPlaceCardNew(
-    place: NearbyPlace,
-    nearbyVM: NearbyModeViewModel,
-    linkOpener: ExternalLinkOpener
-  ) -> some View {
-    let distanceKm = nearbyVM.distanceKm(to: place)
-    
-    return NearbyPlaceCard(
-      place: place,
-      distance: distanceKm,
-      onTap: {
-        router.pushOverlay(.nearbyPlaceResult(place))
-      },
-      onRouteAction: {
-        linkOpener.openRouteInMaps(
-          name: place.name,
-          latitude: place.latitude,
-          longitude: place.longitude
-        )
-      }
-    )
-  }
-
   private var nearbyActionButton: some View {
     VStack(spacing: 8) {
       Button {
@@ -780,17 +704,17 @@ struct PreferencesView: View {
 
   private func desiredTagsSection(vm: PreferencesViewModel) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("Categorias / Tags")
+      Text("Categorias")
         .font(.headline)
         .foregroundStyle(AppColors.textPrimary)
 
       FlowLayout(spacing: 8) {
-        ForEach(vm.availableTags, id: \.self) { tag in
+        ForEach(vm.availableCuisines) { cuisine in
           TagChip(
-            label: tag,
-            isSelected: vm.selectedTags.contains(tag)
+            label: cuisine.displayName,
+            isSelected: vm.selectedCuisines.contains(cuisine)
           ) {
-            vm.toggleTag(tag)
+            vm.toggleCuisine(cuisine)
           }
         }
       }
@@ -908,18 +832,18 @@ struct PreferencesView: View {
         .foregroundStyle(AppColors.error)
 
       FlowLayout(spacing: 8) {
-        ForEach(vm.availableTags, id: \.self) { tag in
+        ForEach(vm.availableCuisines) { cuisine in
           TagChip(
-            label: tag,
-            isSelected: vm.avoidTags.contains(tag)
+            label: cuisine.displayName,
+            isSelected: vm.avoidCuisines.contains(cuisine)
           ) {
-            vm.toggleAvoidTag(tag)
+            vm.toggleAvoidCuisine(cuisine)
           }
         }
       }
     }
   }
-  
+
   // MARK: - Tools Section
   
   private var toolsSection: some View {
@@ -950,6 +874,12 @@ struct PreferencesView: View {
         VStack(spacing: 12) {
           // Botão de enriquecer localizações
           enrichLocationButton
+
+          Divider()
+            .background(AppColors.divider)
+
+          // Botão de buscar imagens Look Around
+          lookAroundImagesButton
         }
         .transition(.opacity.combined(with: .move(edge: .top)))
       }
@@ -1046,6 +976,90 @@ struct PreferencesView: View {
     }
   }
 
+  private var lookAroundImagesButton: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Buscar imagens (Look Around)")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(AppColors.textPrimary)
+
+          Text(lookAroundManager.statusMessage)
+            .font(.caption)
+            .foregroundStyle(lookAroundManager.isCancelling ? AppColors.warning : AppColors.textSecondary)
+            .animation(.easeInOut, value: lookAroundManager.statusMessage)
+        }
+
+        Spacer()
+
+        if lookAroundManager.isRunning {
+          // Botão de cancelar durante execução
+          Button {
+            lookAroundManager.cancel()
+          } label: {
+            if lookAroundManager.isCancelling {
+              ProgressView()
+                .tint(AppColors.error)
+                .frame(width: 36, height: 36)
+            } else {
+              Image(systemName: "stop.fill")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(AppColors.error)
+                .frame(width: 36, height: 36)
+                .background(AppColors.error.opacity(0.1), in: Circle())
+            }
+          }
+          .buttonStyle(.plain)
+          .disabled(lookAroundManager.isCancelling)
+          .accessibilityLabel("Cancelar busca de imagens")
+          .accessibilityHint("Toque para interromper a busca de fotos Look Around")
+        } else {
+          // Botão de iniciar
+          Button {
+            Task {
+              await lookAroundManager.start()
+            }
+          } label: {
+            Image(systemName: "photo.on.rectangle.angled")
+              .font(.system(size: 18, weight: .medium))
+              .foregroundStyle(AppColors.primary)
+              .frame(width: 36, height: 36)
+              .background(AppColors.primary.opacity(0.1), in: Circle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Buscar imagens Look Around")
+          .accessibilityHint("Toque para buscar fotos Look Around da Apple para restaurantes sem imagem")
+        }
+      }
+
+      // Barra de progresso
+      if lookAroundManager.isRunning {
+        ProgressView(value: lookAroundManager.progress)
+          .tint(lookAroundManager.isCancelling ? AppColors.warning : AppColors.success)
+          .animation(.easeInOut, value: lookAroundManager.progress)
+      }
+
+      // Resultado do último batch
+      if let result = lookAroundManager.lastResult, !lookAroundManager.isRunning {
+        HStack(spacing: 12) {
+          Label("\(result.success)", systemImage: "checkmark.circle.fill")
+            .font(.caption)
+            .foregroundStyle(AppColors.success)
+
+          Label("\(result.skipped)", systemImage: "arrow.right.circle.fill")
+            .font(.caption)
+            .foregroundStyle(AppColors.textSecondary)
+
+          if result.cancelled {
+            Label("Cancelado", systemImage: "exclamationmark.circle.fill")
+              .font(.caption)
+              .foregroundStyle(AppColors.warning)
+          }
+        }
+      }
+    }
+  }
+
   private func sortButton(vm: PreferencesViewModel) -> some View {
     VStack(spacing: 8) {
       Button {
@@ -1086,7 +1100,7 @@ struct PreferencesView: View {
 
   /// Hint contextual abaixo do botão de sorteio
   private func sortButtonHint(vm: PreferencesViewModel) -> some View {
-    let activeFiltersCount = vm.selectedTags.count + (vm.selectedPriceTier != nil ? 1 : 0) + (vm.selectedRadius != nil ? 1 : 0)
+    let activeFiltersCount = vm.selectedCuisines.count + (vm.selectedPriceTier != nil ? 1 : 0) + (vm.selectedRadius != nil ? 1 : 0)
     let hintText: String
     if activeFiltersCount > 0 {
       hintText = "Usando: Minha Lista com \(activeFiltersCount) filtro\(activeFiltersCount > 1 ? "s" : "") ativo\(activeFiltersCount > 1 ? "s" : "")"
@@ -1103,19 +1117,19 @@ struct PreferencesView: View {
 
   // MARK: - Helpers
 
-  /// Verifica se há alguma seleção de tags (desejadas ou evitar)
+  /// Verifica se há alguma seleção de cuisines (desejadas ou evitar)
   private func hasSelection(vm: PreferencesViewModel) -> Bool {
-    !vm.selectedTags.isEmpty || !vm.avoidTags.isEmpty
+    !vm.selectedCuisines.isEmpty || !vm.avoidCuisines.isEmpty
   }
 
   private func initializeViewModel() {
     guard viewModel == nil else { return }
     let repo = SwiftDataRestaurantRepository(context: modelContext)
     let visitRepo = SwiftDataVisitRepository(context: modelContext)
-    
+
     // ViewModel para "Minha Lista" com SmartRouletteService (anti-repetição)
     let vm = PreferencesViewModel(restaurantRepository: repo, visitRepository: visitRepo)
-    vm.loadTags()
+    vm.loadCuisines()
     viewModel = vm
     
     // ViewModel para "Perto de mim"
@@ -1127,6 +1141,7 @@ struct PreferencesView: View {
     
     // Configurar o manager de enriquecimento
     enrichmentManager.configure(with: repo)
+    lookAroundManager.configure(with: repo)
   }
 }
 

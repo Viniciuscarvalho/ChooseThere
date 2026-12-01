@@ -14,9 +14,11 @@ import CoreLocation
 final class PreferencesViewModel {
   // MARK: - State
 
-  private(set) var availableTags: [String] = []
-  var selectedTags: Set<String> = []
-  var avoidTags: Set<String> = []
+  /// Cuisines present in the current catalog, sorted for stable chip rendering. At most
+  /// 10 values (the whole taxonomy), replacing the old 45-tag chip wall.
+  private(set) var availableCuisines: [Cuisine] = []
+  var selectedCuisines: Set<Cuisine> = []
+  var avoidCuisines: Set<Cuisine> = []
   var selectedRadius: Int? = nil
   var selectedPriceTier: PriceTier? = nil
   var ratingPriority: RatingPriority = .none
@@ -57,36 +59,35 @@ final class PreferencesViewModel {
 
   // MARK: - Actions
 
-  func loadTags() {
+  func loadCuisines() {
     do {
       let restaurants = try restaurantRepository.fetchAll()
-      let allTags = restaurants.flatMap { $0.tags }
-      availableTags = Array(Set(allTags)).sorted()
+      availableCuisines = restaurants.map(\.cuisine).sortedUnique()
     } catch {
-      availableTags = []
+      availableCuisines = []
     }
   }
 
-  func toggleTag(_ tag: String) {
-    if selectedTags.contains(tag) {
-      selectedTags.remove(tag)
+  func toggleCuisine(_ cuisine: Cuisine) {
+    if selectedCuisines.contains(cuisine) {
+      selectedCuisines.remove(cuisine)
     } else {
-      selectedTags.insert(tag)
+      selectedCuisines.insert(cuisine)
     }
   }
 
-  func toggleAvoidTag(_ tag: String) {
-    if avoidTags.contains(tag) {
-      avoidTags.remove(tag)
+  func toggleAvoidCuisine(_ cuisine: Cuisine) {
+    if avoidCuisines.contains(cuisine) {
+      avoidCuisines.remove(cuisine)
     } else {
-      avoidTags.insert(tag)
+      avoidCuisines.insert(cuisine)
     }
   }
 
   func buildContext(userLocation: CLLocationCoordinate2D? = nil) -> PreferenceContext {
     PreferenceContext(
-      desiredTags: selectedTags,
-      avoidTags: avoidTags,
+      desiredCuisines: selectedCuisines,
+      avoidCuisines: avoidCuisines,
       radiusKm: selectedRadius,
       priceTier: selectedPriceTier,
       userLocation: userLocation,

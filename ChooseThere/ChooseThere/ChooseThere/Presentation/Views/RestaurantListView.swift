@@ -16,6 +16,21 @@ struct RestaurantListView: View {
   @State private var viewModel: RestaurantListViewModel?
   @State private var showCategoryFilter = false
 
+  // MARK: - Editor Sheet
+
+  @State private var editorMode: RestaurantEditorViewModel.Mode?
+
+  // MARK: - Delete Confirmation
+
+  @State private var restaurantPendingDelete: Restaurant?
+
+  private var isShowingDeleteConfirmation: Binding<Bool> {
+    Binding(
+      get: { restaurantPendingDelete != nil },
+      set: { if !$0 { restaurantPendingDelete = nil } }
+    )
+  }
+
   var body: some View {
     ZStack {
       AppColors.background.ignoresSafeArea()
@@ -36,6 +51,32 @@ struct RestaurantListView: View {
     }
     .onAppear {
       initializeViewModel()
+    }
+    .sheet(item: $editorMode) { mode in
+      RestaurantEditorView(
+        mode: mode,
+        restaurantRepository: SwiftDataRestaurantRepository(context: modelContext),
+        onSaved: {
+          viewModel?.reload()
+        }
+      )
+    }
+    .confirmationDialog(
+      "Excluir \(restaurantPendingDelete?.name ?? "restaurante")?",
+      isPresented: isShowingDeleteConfirmation,
+      titleVisibility: .visible
+    ) {
+      Button("Excluir", role: .destructive) {
+        if let restaurant = restaurantPendingDelete {
+          viewModel?.deleteRestaurant(restaurant)
+        }
+        restaurantPendingDelete = nil
+      }
+      Button("Cancelar", role: .cancel) {
+        restaurantPendingDelete = nil
+      }
+    } message: {
+      Text("Esta ação não pode ser desfeita.")
     }
   }
 
@@ -77,6 +118,18 @@ struct RestaurantListView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(AppColors.primary.opacity(0.12), in: Capsule())
+
+        Spacer()
+
+        Button {
+          editorMode = .create
+        } label: {
+          Image(systemName: "plus.circle.fill")
+            .font(.system(size: 26))
+            .foregroundStyle(AppColors.primary)
+        }
+        .accessibilityLabel("Adicionar restaurante")
+        .accessibilityHint("Toque para cadastrar um novo restaurante em Minha Base")
       }
 
       Text("\(vm.filteredRestaurants.count) restaurantes salvos para explorar")
@@ -132,16 +185,16 @@ struct RestaurantListView: View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
         // "All" chip
-        categoryChip(title: "Todos", isSelected: vm.selectedCategory == nil) {
-          vm.selectedCategory = nil
+        categoryChip(title: "Todos", isSelected: vm.selectedCuisine == nil) {
+          vm.selectedCuisine = nil
         }
 
-        ForEach(vm.categories, id: \.self) { category in
+        ForEach(vm.availableCuisines) { cuisine in
           categoryChip(
-            title: formatCategory(category),
-            isSelected: vm.selectedCategory == category
+            title: cuisine.displayName,
+            isSelected: vm.selectedCuisine == cuisine
           ) {
-            vm.selectedCategory = vm.selectedCategory == category ? nil : category
+            vm.selectedCuisine = vm.selectedCuisine == cuisine ? nil : cuisine
           }
         }
       }
@@ -173,28 +226,74 @@ struct RestaurantListView: View {
 
   private func restaurantList(vm: RestaurantListViewModel) -> some View {
     ScrollView {
-      LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
-        let grouped = vm.groupedByCategory()
+      if vm.filteredRestaurants.isEmpty {
+        emptyState(vm: vm)
+      } else {
+        LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
+          let grouped = vm.groupedByCuisine()
 
-        ForEach(grouped, id: \.category) { group in
-          Section {
-            ForEach(group.restaurants, id: \.id) { restaurant in
-              restaurantCard(restaurant: restaurant, vm: vm)
+          ForEach(grouped, id: \.cuisine) { group in
+            Section {
+              ForEach(group.restaurants, id: \.id) { restaurant in
+                restaurantCard(restaurant: restaurant, vm: vm)
+              }
+            } header: {
+              sectionHeader(title: group.cuisine.displayName)
             }
-          } header: {
-            sectionHeader(title: formatCategory(group.category))
           }
         }
+        .padding(.horizontal, 20)
       }
-      .padding(.horizontal, 20)
     }
   }
-  
+
+  // MARK: - Empty State
+
+  @ViewBuilder
+  private func emptyState(vm: RestaurantListViewModel) -> some View {
+    let isFiltering = !vm.searchText.isEmpty || vm.selectedCuisine != nil
+
+    VStack(spacing: 16) {
+      Image(systemName: isFiltering ? "magnifyingglass" : "fork.knife.circle")
+        .font(.system(size: 44))
+        .foregroundStyle(AppColors.textSecondary.opacity(0.5))
+
+      Text(isFiltering ? "Nenhum restaurante encontrado" : "Sua base está vazia")
+        .font(.headline)
+        .foregroundStyle(AppColors.textPrimary)
+
+      Text(
+        isFiltering
+          ? "Tente ajustar a busca ou remover o filtro de categoria."
+          : "Adicione restaurantes manualmente para começar a montar sua lista."
+      )
+      .font(.subheadline)
+      .foregroundStyle(AppColors.textSecondary)
+      .multilineTextAlignment(.center)
+      .padding(.horizontal, 32)
+
+      if !isFiltering {
+        Button {
+          editorMode = .create
+        } label: {
+          Label("Adicionar restaurante", systemImage: "plus")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(AppColors.primary, in: Capsule())
+        }
+      }
+    }
+    .padding(.top, 60)
+    .frame(maxWidth: .infinity)
+  }
+
   // MARK: - Restaurant Card
-  
+
   private func restaurantCard(restaurant: Restaurant, vm: RestaurantListViewModel) -> some View {
     let linkOpener = ExternalLinkOpener(openURL: openURL)
-    
+
     return RestaurantCard(
       restaurant: restaurant,
       distance: nil, // Distância não disponível na lista "Minha base"
@@ -203,6 +302,15 @@ struct RestaurantListView: View {
       },
       onQuickAction: { action in
         handleQuickAction(action, for: restaurant, linkOpener: linkOpener)
+      },
+      onEdit: {
+        editorMode = .edit(restaurant)
+      },
+      onToggleFavorite: {
+        vm.toggleFavorite(for: restaurant)
+      },
+      onDelete: {
+        restaurantPendingDelete = restaurant
       }
     )
   }
@@ -282,13 +390,6 @@ struct RestaurantListView: View {
     let vm = RestaurantListViewModel(restaurantRepository: repo)
     vm.loadRestaurants()
     viewModel = vm
-  }
-
-  private func formatCategory(_ category: String) -> String {
-    // Convert kebab-case to title case
-    category
-      .replacingOccurrences(of: "-", with: " ")
-      .capitalized
   }
 }
 

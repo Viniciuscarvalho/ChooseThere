@@ -13,26 +13,19 @@ import Foundation
 /// Serviço que filtra restaurantes locais por distância e categoria
 /// Utiliza a fórmula de haversine do CoreLocation para cálculo de distância
 struct NearbyLocalFilterService {
-  // MARK: - String normalization (diacritic/case insensitive)
-  
-  private func normalized(_ value: String) -> String {
-    value
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-      .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-  }
-  
-  /// Filtra restaurantes por distância e categoria
+  /// Filtra restaurantes por distância e cuisine
   /// - Parameters:
   ///   - restaurants: Lista de restaurantes para filtrar
   ///   - userCoordinate: Coordenada atual do usuário
   ///   - radiusKm: Raio em quilômetros (1-10)
-  ///   - category: Categoria/tag opcional para filtrar
+  ///   - cuisine: Cuisine opcional para filtrar (substitui o antigo filtro por string
+  ///     de categoria/tag diacritic-folded — agora é uma comparação exata de enum)
   /// - Returns: Lista de restaurantes dentro do raio, ordenados por distância
   func filter(
     restaurants: [Restaurant],
     userCoordinate: CLLocationCoordinate2D,
     radiusKm: Int,
-    category: String? = nil
+    cuisine: Cuisine? = nil
   ) -> [Restaurant] {
     let radiusMeters = Double(radiusKm) * 1000.0
     let userLocation = CLLocation(
@@ -50,16 +43,9 @@ struct NearbyLocalFilterService {
       return distance <= radiusMeters
     }
 
-    // Filtrar por categoria/tag se especificada
-    if let rawCategory = category, !normalized(rawCategory).isEmpty {
-      let categoryNeedle = normalized(rawCategory)
-      filtered = filtered.filter { restaurant in
-        // Verifica se a categoria do restaurante contém o termo
-        let categoryMatch = normalized(restaurant.category).contains(categoryNeedle)
-        // Verifica se alguma tag contém o termo
-        let tagMatch = restaurant.tags.contains { normalized($0).contains(categoryNeedle) }
-        return categoryMatch || tagMatch
-      }
+    // Filtrar por cuisine se especificada
+    if let cuisine {
+      filtered = filtered.filter { $0.cuisine == cuisine }
     }
 
     // Ordenar por distância (mais próximo primeiro)

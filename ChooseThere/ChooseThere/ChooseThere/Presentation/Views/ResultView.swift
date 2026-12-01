@@ -123,10 +123,23 @@ struct ResultView: View {
     }
   }
 
+  // MARK: - Hero Image
+
+  /// Real Look Around photo if one was found, otherwise generated cuisine artwork —
+  /// never a placeholder that pretends a photo exists. See `RestaurantImageView`.
+  private func heroImage(restaurant: Restaurant) -> some View {
+    RestaurantImageView(restaurant: restaurant)
+      .frame(height: 160)
+      .frame(maxWidth: .infinity)
+      .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+  }
+
   // MARK: - Restaurant Card
 
   private func restaurantCard(restaurant: Restaurant, vm: ResultViewModel) -> some View {
     VStack(alignment: .leading, spacing: 12) {
+      heroImage(restaurant: restaurant)
+
       HStack {
         VStack(alignment: .leading, spacing: 4) {
           Text(restaurant.name)

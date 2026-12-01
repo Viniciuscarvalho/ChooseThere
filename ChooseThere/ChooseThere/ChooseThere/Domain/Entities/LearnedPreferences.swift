@@ -29,8 +29,12 @@ struct LearnedPreferences: Codable, Equatable {
 
   // MARK: - Constants
 
-  /// Versão atual do schema
-  static let currentVersion = 1
+  /// Versão atual do schema.
+  /// v2: `categoryWeights` keys switched from raw `category` strings (e.g. "japanese",
+  /// "hambúrguer") to `Cuisine.rawValue` slugs (e.g. "japonesa", "hamburguer"), to match
+  /// `RestaurantRandomizer`/`RatingViewModel`, which now key learned category weights by
+  /// `restaurant.cuisine.rawValue`. See `LearnedPreferencesStore.migrate`.
+  static let currentVersion = 2
 
   /// Peso mínimo permitido (clamp)
   static let minWeight: Double = -5.0

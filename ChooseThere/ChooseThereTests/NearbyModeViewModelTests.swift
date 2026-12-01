@@ -123,8 +123,34 @@ final class MockRestaurantRepository: RestaurantRepository {
   func updateExternalLinks(id: String, tripAdvisorURL: URL?, iFoodURL: URL?, ride99URL: URL?, imageURL: URL?) throws {
     // No-op for tests
   }
-  
+
   func updateExternalLink(id: String, externalLink: URL?) throws {
+    // No-op for tests
+  }
+
+  func create(_ restaurant: Restaurant) throws {
+    if let error = mockError { throw error }
+    mockRestaurants.append(restaurant)
+  }
+
+  func update(_ restaurant: Restaurant) throws {
+    if let error = mockError { throw error }
+    guard let index = mockRestaurants.firstIndex(where: { $0.id == restaurant.id }) else { return }
+    mockRestaurants[index] = restaurant
+  }
+
+  func delete(id: String) throws {
+    if let error = mockError { throw error }
+    mockRestaurants.removeAll { $0.id == id }
+  }
+
+  func archive(id: String) throws {
+    if let error = mockError { throw error }
+    guard let index = mockRestaurants.firstIndex(where: { $0.id == id }) else { return }
+    mockRestaurants[index].isArchived = true
+  }
+
+  func updateImage(id: String, localFilename: String?, source: String?) throws {
     // No-op for tests
   }
 }
@@ -334,13 +360,13 @@ final class NearbyModeViewModelTests: XCTestCase {
     }
   }
 
-  func testSearchLocalBaseFiltersByCategory() async {
+  func testSearchLocalBaseFiltersByCuisine() async {
     let restaurants = [
-      makeRestaurant(id: "japanese", category: "Japonês", lat: -23.5640, lng: -46.6545),
-      makeRestaurant(id: "italian", category: "Italiano", lat: -23.5640, lng: -46.6545)
+      makeRestaurant(id: "japanese", cuisine: .japonesa, lat: -23.5640, lng: -46.6545),
+      makeRestaurant(id: "italian", cuisine: .italiana, lat: -23.5640, lng: -46.6545)
     ]
     mockRepository.mockRestaurants = restaurants
-    viewModel.selectedCategory = "japonês"
+    viewModel.selectedCuisine = .japonesa
 
     await viewModel.searchNearby()
 
@@ -390,7 +416,7 @@ final class NearbyModeViewModelTests: XCTestCase {
   func testSearchAppleMapsPassesCorrectParameters() async {
     viewModel.source = .appleMaps
     viewModel.radiusKm = 5
-    viewModel.selectedCategory = "bar"
+    viewModel.selectedCuisine = .bar
     mockAppleMapsService.mockPlaces = [makeNearbyPlace(id: "place1")]
 
     await viewModel.searchNearby()
@@ -691,9 +717,9 @@ final class NearbyModeViewModelTests: XCTestCase {
   }
 
   func testCategoryChangesPersistToSettings() {
-    viewModel.selectedCategory = "italian"
+    viewModel.selectedCuisine = .italiana
 
-    XCTAssertEqual(AppSettingsStorage.nearbyLastCategory, "italian")
+    XCTAssertEqual(AppSettingsStorage.nearbyLastCategory, Cuisine.italiana.rawValue)
   }
 
   // MARK: - Location Error Tests
@@ -715,6 +741,7 @@ final class NearbyModeViewModelTests: XCTestCase {
   private func makeRestaurant(
     id: String,
     category: String = "Restaurante",
+    cuisine: Cuisine? = nil,
     lat: Double = -23.5640,
     lng: Double = -46.6545
   ) -> Restaurant {
@@ -737,7 +764,8 @@ final class NearbyModeViewModelTests: XCTestCase {
       applePlaceAddress: nil,
       ratingAverage: 0,
       ratingCount: 0,
-      ratingLastVisitedAt: nil
+      ratingLastVisitedAt: nil,
+      cuisine: cuisine ?? CuisineMapper.resolve(category: category, tags: [], name: "Test \(id)")
     )
   }
 

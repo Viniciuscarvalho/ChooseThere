@@ -16,22 +16,33 @@ struct RestaurantCard: View {
   let distance: Double? // em km, opcional
   let onTap: () -> Void
   let onQuickAction: (QuickAction) -> Void
-  
-  // MARK: - Environment
-  
-  @Environment(\.openURL) private var openURL
-  
-  // MARK: - State
-  
-  @State private var imageURL: URL?
-  @State private var imageLoadState: ImageLoadState = .loading
-  
-  private enum ImageLoadState {
-    case loading
-    case loaded
-    case failed
+
+  /// CRUD actions surfaced through the ellipsis `Menu` (and, as a bonus, `.contextMenu`).
+  /// `nil` hides the corresponding menu item entirely — callers that only display
+  /// restaurants (no CRUD context) can simply omit them.
+  var onEdit: (() -> Void)? = nil
+  var onToggleFavorite: (() -> Void)? = nil
+  var onDelete: (() -> Void)? = nil
+
+  private var hasMenuActions: Bool {
+    onEdit != nil || onToggleFavorite != nil || onDelete != nil
   }
-  
+
+  /// Drives the `.hero`/`.compact` layout split. A filename means a real cached photo
+  /// (Look Around, today) is at least expected to exist on disk — worth the full 140pt
+  /// image slot. No filename means `RestaurantImageView` would only ever show generated
+  /// artwork here, which reads better as a dense row than as a big placeholder-shaped
+  /// image, so `.compact` is used instead. Checked synchronously off the persisted
+  /// model field rather than `RestaurantImageView`'s own async disk read, so the layout
+  /// choice never flickers between rendering passes.
+  private var hasRealPhoto: Bool {
+    restaurant.localImageFilename != nil
+  }
+
+  // MARK: - Environment
+
+  @Environment(\.openURL) private var openURL
+
   // MARK: - Constants
   
   private let imageHeight: CGFloat = 140
@@ -41,30 +52,162 @@ struct RestaurantCard: View {
   // MARK: - Body
   
   var body: some View {
+    cardBody
+      .background(AppColors.surface)
+      .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+      .shadow(color: Color.black.opacity(0.06), radius: shadowRadius, x: 0, y: 6)
+      .overlay(
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+          .stroke(AppColors.divider.opacity(0.5), lineWidth: 1)
+      )
+      .contentShape(Rectangle())
+      .onTapGesture {
+        onTap()
+      }
+      .contextMenu {
+        if hasMenuActions {
+          menuItems
+        }
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel("\(restaurant.name), \(restaurant.cuisine.displayName)")
+      .accessibilityHint("Toque para ver detalhes")
+  }
+
+  /// `.hero` (a real photo exists — full 140pt image + rich content) or `.compact` (no
+  /// photo — a dense row led by a small `CuisineArtworkView` tile). See `hasRealPhoto`.
+  @ViewBuilder
+  private var cardBody: some View {
+    if hasRealPhoto {
+      heroLayout
+    } else {
+      compactLayout
+    }
+  }
+
+  // MARK: - Hero Layout
+
+  private var heroLayout: some View {
     VStack(alignment: .leading, spacing: 0) {
       // Imagem com overlay
       imageSection
-      
+
       // Conteúdo
       contentSection
     }
-    .background(AppColors.surface)
-    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-    .shadow(color: Color.black.opacity(0.06), radius: shadowRadius, x: 0, y: 6)
-    .overlay(
-      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        .stroke(AppColors.divider.opacity(0.5), lineWidth: 1)
-    )
-    .contentShape(Rectangle())
-    .onTapGesture {
-      onTap()
+  }
+
+  // MARK: - Compact Layout
+
+  private var compactLayout: some View {
+    HStack(alignment: .top, spacing: 12) {
+      CuisineArtworkView(cuisine: restaurant.cuisine, seed: restaurant.id)
+        .frame(width: 64, height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(alignment: .top, spacing: 8) {
+          Text(restaurant.name)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(AppColors.textPrimary)
+            .lineLimit(1)
+
+          Spacer(minLength: 8)
+
+          if hasMenuActions {
+            actionsMenuButton
+          }
+        }
+
+        HStack(spacing: 6) {
+          HStack(spacing: 4) {
+            Image(systemName: restaurant.cuisine.icon)
+              .font(.system(size: 10, weight: .medium))
+            Text(restaurant.cuisine.displayName)
+              .font(.caption)
+          }
+          .foregroundStyle(AppColors.textSecondary)
+          .lineLimit(1)
+
+          if restaurant.isFavorite {
+            Image(systemName: "heart.fill")
+              .font(.system(size: 9, weight: .bold))
+              .foregroundStyle(AppColors.secondary)
+          }
+
+          if restaurant.ratingCount > 0 {
+            HStack(spacing: 2) {
+              Image(systemName: "star.fill")
+                .font(.system(size: 9, weight: .bold))
+              Text(String(format: "%.1f", restaurant.ratingAverage))
+                .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(AppColors.textSecondary)
+          }
+
+          Spacer()
+
+          if let distance {
+            distanceBadge(distance)
+          }
+        }
+
+        // Prato sugerido — sem foto, é o que mais transmite como é a comida.
+        if let signatureDish = restaurant.signatureDish, !signatureDish.isEmpty {
+          Text(signatureDish)
+            .font(.caption)
+            .foregroundStyle(AppColors.textSecondary)
+            .lineLimit(1)
+        }
+
+        quickActionsSection
+      }
     }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("\(restaurant.name), \(restaurant.category)")
-    .accessibilityHint("Toque para ver detalhes")
-    .task {
-      await loadImage()
+    .padding(12)
+  }
+
+  // MARK: - CRUD Menu
+
+  @ViewBuilder
+  private var menuItems: some View {
+    if let onEdit {
+      Button {
+        onEdit()
+      } label: {
+        Label("Editar", systemImage: "pencil")
+      }
     }
+    if let onToggleFavorite {
+      Button {
+        onToggleFavorite()
+      } label: {
+        Label(
+          restaurant.isFavorite ? "Remover dos favoritos" : "Favoritar",
+          systemImage: restaurant.isFavorite ? "heart.slash" : "heart"
+        )
+      }
+    }
+    if let onDelete {
+      Button(role: .destructive) {
+        onDelete()
+      } label: {
+        Label("Excluir", systemImage: "trash")
+      }
+    }
+  }
+
+  private var actionsMenuButton: some View {
+    Menu {
+      menuItems
+    } label: {
+      Image(systemName: "ellipsis")
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(AppColors.textSecondary)
+        .frame(width: 28, height: 28)
+        .background(AppColors.divider.opacity(0.4), in: Circle())
+    }
+    .accessibilityLabel("Mais ações")
+    .accessibilityHint("Editar, favoritar ou excluir este restaurante")
   }
   
   // MARK: - Image Section
@@ -100,48 +243,11 @@ struct RestaurantCard: View {
     )
   }
   
-  @ViewBuilder
+  /// A real cached photo (Look Around) or generated cuisine artwork — never a network
+  /// fetch. See `RestaurantImageView` for the resolution chain.
   private var imageContent: some View {
-    switch imageLoadState {
-    case .loading:
-      // Mostrar placeholder temático durante o loading para feedback visual imediato
-      CategoryPlaceholderView(category: restaurant.category)
-        .overlay(
-          ShimmerView()
-            .opacity(0.3)
-        )
-
-    case .loaded:
-      if let url = imageURL {
-        AsyncImage(url: url) { phase in
-          switch phase {
-          case .empty:
-            CategoryPlaceholderView(category: restaurant.category)
-              .overlay(
-                ShimmerView()
-                  .opacity(0.3)
-              )
-          case .success(let image):
-            image
-              .resizable()
-              .aspectRatio(contentMode: .fill)
-              .frame(height: imageHeight)
-          case .failure:
-            // Usa placeholder temático em vez de erro genérico
-            CategoryPlaceholderView(category: restaurant.category)
-          @unknown default:
-            CategoryPlaceholderView(category: restaurant.category)
-          }
-        }
-      } else {
-        // Sem URL de imagem - usa placeholder temático da categoria
-        CategoryPlaceholderView(category: restaurant.category)
-      }
-
-    case .failed:
-      // Placeholder temático para falhas também
-      CategoryPlaceholderView(category: restaurant.category)
-    }
+    RestaurantImageView(restaurant: restaurant)
+      .frame(height: imageHeight)
   }
   
   private var topBadges: some View {
@@ -187,71 +293,64 @@ struct RestaurantCard: View {
     VStack(alignment: .leading, spacing: 14) {
       // Header: Nome e categoria
       VStack(alignment: .leading, spacing: 6) {
-        Text(restaurant.name)
-          .font(.headline.weight(.bold))
-          .foregroundStyle(AppColors.textPrimary)
-          .lineLimit(1)
-        
+        HStack(alignment: .top, spacing: 8) {
+          Text(restaurant.name)
+            .font(.headline.weight(.bold))
+            .foregroundStyle(AppColors.textPrimary)
+            .lineLimit(1)
+
+          Spacer(minLength: 8)
+
+          if hasMenuActions {
+            actionsMenuButton
+          }
+        }
+
         HStack(spacing: 6) {
-          // Categoria com ícone
+          // Cuisine com ícone
           HStack(spacing: 4) {
-            Image(systemName: categoryIcon)
+            Image(systemName: restaurant.cuisine.icon)
               .font(.system(size: 11, weight: .medium))
-            Text(restaurant.category.capitalized)
+            Text(restaurant.cuisine.displayName)
               .font(.subheadline)
           }
           .foregroundStyle(AppColors.textSecondary)
           .lineLimit(1)
-          
+
           // Separador
           if distance != nil {
             Circle()
               .fill(AppColors.textSecondary.opacity(0.4))
               .frame(width: 3, height: 3)
           }
-          
+
           // Distância (se disponível)
           if let distance {
             distanceBadge(distance)
           }
-          
+
           Spacer()
         }
+
+        // Prato sugerido, quando disponível — transmite o que a comida é sem precisar
+        // de foto.
+        if let signatureDish = restaurant.signatureDish, !signatureDish.isEmpty {
+          Text(signatureDish)
+            .font(.caption)
+            .foregroundStyle(AppColors.textSecondary)
+            .lineLimit(1)
+        }
       }
-      
+
       // Divider sutil
       Rectangle()
         .fill(AppColors.divider.opacity(0.6))
         .frame(height: 1)
-      
+
       // Ações rápidas
       quickActionsSection
     }
     .padding(14)
-  }
-  
-  private var categoryIcon: String {
-    let category = restaurant.category.lowercased()
-    switch category {
-    case let c where c.contains("japonês") || c.contains("japan") || c.contains("sushi"):
-      return "fish.fill"
-    case let c where c.contains("italiano") || c.contains("pizza") || c.contains("pasta"):
-      return "fork.knife"
-    case let c where c.contains("café") || c.contains("coffee") || c.contains("padaria"):
-      return "cup.and.saucer.fill"
-    case let c where c.contains("burger") || c.contains("hamburguer") || c.contains("lanche"):
-      return "takeoutbag.and.cup.and.straw.fill"
-    case let c where c.contains("bar") || c.contains("drink") || c.contains("cerveja"):
-      return "wineglass.fill"
-    case let c where c.contains("churrasco") || c.contains("carne") || c.contains("bbq"):
-      return "flame.fill"
-    case let c where c.contains("vegetariano") || c.contains("vegan") || c.contains("salada"):
-      return "leaf.fill"
-    case let c where c.contains("doce") || c.contains("sobremesa") || c.contains("sorvete"):
-      return "birthday.cake.fill"
-    default:
-      return "fork.knife"
-    }
   }
   
   // MARK: - Distance Badge
@@ -321,54 +420,14 @@ struct RestaurantCard: View {
     .accessibilityHint(action.accessibilityHint)
   }
   
-  // MARK: - Image Loading
-  
-  private func loadImage() async {
-    imageLoadState = .loading
-    
-    // 1. Se não tem externalLink, tentar enriquecer via MapKit
-    var enrichedWebsite: URL? = restaurant.externalLink
-    
-    if enrichedWebsite == nil {
-      let enrichResult = await WebsiteEnrichmentService.shared.enrichRestaurant(restaurant)
-      enrichedWebsite = enrichResult.websiteURL
-    }
-    
-    // 2. Resolver imagem via OpenGraph
-    var resolvedImageURL: URL? = nil
-    
-    // Prioridade 1: imageURL manual
-    if let manualURL = restaurant.imageURL {
-      resolvedImageURL = manualURL
-    }
-    // Prioridade 2: OpenGraph do site (original ou enriquecido)
-    else if let websiteURL = enrichedWebsite {
-      resolvedImageURL = await OpenGraphImageResolver.shared.resolve(websiteURL: websiteURL)
-    }
-    // Prioridade 3: Tentar TripAdvisor
-    else if let tripAdvisorURL = restaurant.tripAdvisorURL {
-      resolvedImageURL = await OpenGraphImageResolver.shared.resolve(websiteURL: tripAdvisorURL)
-    }
-    // Prioridade 4: Tentar iFood
-    else if let iFoodURL = restaurant.iFoodURL {
-      resolvedImageURL = await OpenGraphImageResolver.shared.resolve(websiteURL: iFoodURL)
-    }
-    
-    if let url = resolvedImageURL {
-      imageURL = url
-      imageLoadState = .loaded
-    } else {
-      imageLoadState = .failed
-    }
-  }
 }
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Compact — sem foto") {
   ScrollView {
     VStack(spacing: 16) {
-      // Card com todos os links
+      // Card com todos os links (localImageFilename nil → layout .compact)
       RestaurantCard(
         restaurant: Restaurant(
           id: "1",
@@ -388,13 +447,18 @@ struct RestaurantCard: View {
           tripAdvisorURL: URL(string: "https://tripadvisor.com/izakaya"),
           iFoodURL: URL(string: "https://ifood.com.br/izakaya"),
           ride99URL: nil,
-          imageURL: nil
+          imageURL: nil,
+          cuisine: .japonesa,
+          signatureDish: "Combinado de sashimi"
         ),
         distance: 1.2,
         onTap: { print("Tapped") },
-        onQuickAction: { action in print("Action: \(action)") }
+        onQuickAction: { action in print("Action: \(action)") },
+        onEdit: { print("Edit") },
+        onToggleFavorite: { print("Toggle favorite") },
+        onDelete: { print("Delete") }
       )
-      
+
       // Card sem links
       RestaurantCard(
         restaurant: Restaurant(
@@ -415,13 +479,50 @@ struct RestaurantCard: View {
           tripAdvisorURL: nil,
           iFoodURL: nil,
           ride99URL: nil,
-          imageURL: nil
+          imageURL: nil,
+          cuisine: .italiana
         ),
         distance: 0.5,
         onTap: { print("Tapped") },
         onQuickAction: { action in print("Action: \(action)") }
       )
     }
+    .padding()
+  }
+  .background(AppColors.background)
+}
+
+#Preview("Hero — com foto") {
+  // localImageFilename apontando para um arquivo inexistente no disco do preview —
+  // RestaurantImageView cai de volta para o artwork gerado, mas já dentro do slot de
+  // 140pt do layout .hero, o que basta para validar as proporções/cromo desse modo.
+  ScrollView {
+    RestaurantCard(
+      restaurant: Restaurant(
+        id: "3",
+        name: "Fazenda Grill Steakhouse",
+        category: "Contemporâneo",
+        address: "Av. Brigadeiro Faria Lima, 2000",
+        city: "São Paulo",
+        state: "SP",
+        tags: ["grill", "contemporary"],
+        notes: "",
+        lat: -23.5700,
+        lng: -46.6900,
+        isFavorite: true,
+        ratingAverage: 4.8,
+        ratingCount: 34,
+        cuisine: .contemporanea,
+        localImageFilename: "preview-fake.jpg",
+        signatureDish: "Picanha na brasa"
+      ),
+      distance: 2.1,
+      onTap: { print("Tapped") },
+      onQuickAction: { action in print("Action: \(action)") },
+      onEdit: { print("Edit") },
+      onToggleFavorite: { print("Toggle favorite") },
+      onDelete: { print("Delete") }
+    )
     .padding()
   }
   .background(AppColors.background)

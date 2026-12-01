@@ -47,18 +47,18 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
   /// Testa o fluxo completo: aplicar rating → carregar prefs → usar no randomizer
   func testIntegration_ApplyRating_UpdatePrefs_UseInRandomizer() {
     // 1. Aplicar avaliação positiva para "sushi"
-    learningService.applyRating(rating: 5, tags: ["sushi"], category: "Japonês")
+    learningService.applyRating(rating: 5, tags: ["sushi"], category: Cuisine.japonesa.rawValue)
 
     // 2. Carregar preferências atualizadas
     let prefs = prefsStore.load()
 
     // 3. Verificar que os pesos foram atualizados
     XCTAssertEqual(prefs.weight(forTag: "sushi"), 1.0)
-    XCTAssertEqual(prefs.weight(forCategory: "japonês"), 1.0)
+    XCTAssertEqual(prefs.weight(forCategory: Cuisine.japonesa.rawValue), 1.0)
 
     // 4. Criar restaurantes com diferentes match scores
     let restaurants = [
-      Restaurant.fixture(id: "sushi-loved", category: "Japonês", tags: ["sushi"]), // Match alto
+      Restaurant.fixture(id: "sushi-loved", category: Cuisine.japonesa.rawValue, tags: ["sushi"]), // Match alto
       Restaurant.fixture(id: "pizza-neutral", category: "Italiano", tags: ["pizza"]) // Match neutro
     ]
 
@@ -88,40 +88,45 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
   /// Testa múltiplas avaliações acumulando pesos
   func testIntegration_MultipleRatings_AccumulateWeights() {
     // Aplicar várias avaliações positivas
-    learningService.applyRating(rating: 5, tags: ["sushi"], category: "Japonês") // +1.0
-    learningService.applyRating(rating: 5, tags: ["sushi"], category: "Japonês") // +1.0
-    learningService.applyRating(rating: 4, tags: ["sushi"], category: "Japonês") // +0.5
+    learningService.applyRating(rating: 5, tags: ["sushi"], category: Cuisine.japonesa.rawValue) // +1.0
+    learningService.applyRating(rating: 5, tags: ["sushi"], category: Cuisine.japonesa.rawValue) // +1.0
+    learningService.applyRating(rating: 4, tags: ["sushi"], category: Cuisine.japonesa.rawValue) // +0.5
 
     let prefs = prefsStore.load()
 
     // Peso total deve ser 2.5 (1.0 + 1.0 + 0.5)
     XCTAssertEqual(prefs.weight(forTag: "sushi"), 2.5)
-    XCTAssertEqual(prefs.weight(forCategory: "japonês"), 2.5)
+    XCTAssertEqual(prefs.weight(forCategory: Cuisine.japonesa.rawValue), 2.5)
   }
 
   /// Testa avaliações mistas (positivas e negativas) balanceando pesos
   func testIntegration_MixedRatings_BalanceWeights() {
     // Aplicar avaliações mistas
-    learningService.applyRating(rating: 5, tags: ["sushi"], category: "Japonês") // +1.0
-    learningService.applyRating(rating: 2, tags: ["sushi"], category: "Japonês") // -0.5
-    learningService.applyRating(rating: 4, tags: ["sushi"], category: "Japonês") // +0.5
+    learningService.applyRating(rating: 5, tags: ["sushi"], category: Cuisine.japonesa.rawValue) // +1.0
+    learningService.applyRating(rating: 2, tags: ["sushi"], category: Cuisine.japonesa.rawValue) // -0.5
+    learningService.applyRating(rating: 4, tags: ["sushi"], category: Cuisine.japonesa.rawValue) // +0.5
 
     let prefs = prefsStore.load()
 
     // Peso total deve ser 1.0 (1.0 - 0.5 + 0.5)
     XCTAssertEqual(prefs.weight(forTag: "sushi"), 1.0)
-    XCTAssertEqual(prefs.weight(forCategory: "japonês"), 1.0)
+    XCTAssertEqual(prefs.weight(forCategory: Cuisine.japonesa.rawValue), 1.0)
   }
 
   /// Testa que avaliações negativas reduzem probabilidade no randomizer
   func testIntegration_NegativeRating_ReducesProbability() {
     // Aplicar avaliação negativa
-    learningService.applyRating(rating: 1, tags: ["fast-food"], category: "Hambúrguer")
+    learningService.applyRating(rating: 1, tags: ["fast-food"], category: Cuisine.hamburguer.rawValue)
 
     let prefs = prefsStore.load()
 
     let restaurants = [
-      Restaurant.fixture(id: "fast-food-disliked", category: "Hambúrguer", tags: ["fast-food"]),
+      // Explicit `cuisine:` — neither "hamburguer" (the raw category here) nor
+      // "fast-food" (the tag) actually resolve via CuisineMapper on their own (its
+      // categoryMap key for this cuisine is the English slug "burger", and "fast-food"
+      // isn't in its tagMap either), so without this the fixture would silently land on
+      // `.outros` and the weight lookup below would miss entirely.
+      Restaurant.fixture(id: "fast-food-disliked", tags: ["fast-food"], cuisine: .hamburguer),
       Restaurant.fixture(id: "neutral", category: "Outro", tags: ["outro"])
     ]
 
@@ -149,8 +154,8 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
   /// Testa que reset limpa os pesos e volta ao comportamento neutro
   func testIntegration_Reset_ClearsWeights() {
     // Aplicar avaliações
-    learningService.applyRating(rating: 5, tags: ["sushi"], category: "Japonês")
-    learningService.applyRating(rating: 1, tags: ["fast-food"], category: "Hambúrguer")
+    learningService.applyRating(rating: 5, tags: ["sushi"], category: Cuisine.japonesa.rawValue)
+    learningService.applyRating(rating: 1, tags: ["fast-food"], category: Cuisine.hamburguer.rawValue)
 
     var prefs = prefsStore.load()
     XCTAssertNotEqual(prefs.weight(forTag: "sushi"), 0.0)
@@ -165,8 +170,8 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
 
     // Após reset, randomizer deve se comportar de forma neutra
     let restaurants = [
-      Restaurant.fixture(id: "a", category: "Japonês", tags: ["sushi"]),
-      Restaurant.fixture(id: "b", category: "Hambúrguer", tags: ["fast-food"])
+      Restaurant.fixture(id: "a", category: Cuisine.japonesa.rawValue, tags: ["sushi"]),
+      Restaurant.fixture(id: "b", category: Cuisine.hamburguer.rawValue, tags: ["fast-food"])
     ]
 
     var context = PreferenceContext()
@@ -189,7 +194,7 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
     learningService.applyRating(
       rating: 5,
       tags: ["sushi", "premium", "omakase"],
-      category: "Japonês"
+      category: Cuisine.japonesa.rawValue
     )
 
     let prefs = prefsStore.load()
@@ -197,18 +202,18 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
     XCTAssertEqual(prefs.weight(forTag: "sushi"), 1.0)
     XCTAssertEqual(prefs.weight(forTag: "premium"), 1.0)
     XCTAssertEqual(prefs.weight(forTag: "omakase"), 1.0)
-    XCTAssertEqual(prefs.weight(forCategory: "japonês"), 1.0)
+    XCTAssertEqual(prefs.weight(forCategory: Cuisine.japonesa.rawValue), 1.0)
   }
 
   /// Testa determinismo com RNG fixo após aplicar ratings
   func testIntegration_DeterministicWithFixedRNG() {
     // Aplicar avaliação
-    learningService.applyRating(rating: 5, tags: ["sushi"], category: "Japonês")
+    learningService.applyRating(rating: 5, tags: ["sushi"], category: Cuisine.japonesa.rawValue)
 
     let prefs = prefsStore.load()
 
     let restaurants = [
-      Restaurant.fixture(id: "a", category: "Japonês", tags: ["sushi"]),
+      Restaurant.fixture(id: "a", category: Cuisine.japonesa.rawValue, tags: ["sushi"]),
       Restaurant.fixture(id: "b", category: "Italiano", tags: ["pizza"]),
       Restaurant.fixture(id: "c", category: "Brasileiro", tags: ["churrasco"])
     ]
@@ -234,25 +239,25 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
   func testIntegration_Clamp_RespectsLimits() {
     // Aplicar muitas avaliações positivas
     for _ in 1...20 {
-      learningService.applyRating(rating: 5, tags: ["sushi"], category: "Japonês")
+      learningService.applyRating(rating: 5, tags: ["sushi"], category: Cuisine.japonesa.rawValue)
     }
 
     let prefs = prefsStore.load()
 
     // Peso deve estar no máximo (clamp)
     XCTAssertEqual(prefs.weight(forTag: "sushi"), LearnedPreferences.maxWeight)
-    XCTAssertEqual(prefs.weight(forCategory: "japonês"), LearnedPreferences.maxWeight)
+    XCTAssertEqual(prefs.weight(forCategory: Cuisine.japonesa.rawValue), LearnedPreferences.maxWeight)
 
     // Aplicar muitas avaliações negativas
     for _ in 1...20 {
-      learningService.applyRating(rating: 1, tags: ["fast-food"], category: "Hambúrguer")
+      learningService.applyRating(rating: 1, tags: ["fast-food"], category: Cuisine.hamburguer.rawValue)
     }
 
     let updatedPrefs = prefsStore.load()
 
     // Peso deve estar no mínimo (clamp)
     XCTAssertEqual(updatedPrefs.weight(forTag: "fast-food"), LearnedPreferences.minWeight)
-    XCTAssertEqual(updatedPrefs.weight(forCategory: "hambúrguer"), LearnedPreferences.minWeight)
+    XCTAssertEqual(updatedPrefs.weight(forCategory: Cuisine.hamburguer.rawValue), LearnedPreferences.minWeight)
   }
 }
 

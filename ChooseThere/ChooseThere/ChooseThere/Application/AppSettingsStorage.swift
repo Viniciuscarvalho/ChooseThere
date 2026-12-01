@@ -72,6 +72,7 @@ enum AppSettingsStorage {
   private static let searchModeKey = "searchMode"
   private static let learningEnabledKey = "learningEnabled"
   private static let avoidRepeatsLimitKey = "avoidRepeatsLimit"
+  private static let seedVersionKey = "seedVersion"
 
   // MARK: - Defaults
 
@@ -269,6 +270,18 @@ enum AppSettingsStorage {
     avoidRepeatsLimit > 0
   }
 
+  // MARK: - Seed Version
+
+  /// Bundled-catalog version already applied to this install (see
+  /// `RestaurantSeeder.currentSeedVersion`). Defaults to 0 when never set, so a fresh
+  /// install always runs the initial seed upsert. Reset to 0 by a full backup
+  /// `replaceAll` restore, so the seeder re-syncs the bundled catalog alongside whatever
+  /// the restored backup contains.
+  static var seedVersion: Int {
+    get { UserDefaults.standard.integer(forKey: seedVersionKey) }
+    set { UserDefaults.standard.set(newValue, forKey: seedVersionKey) }
+  }
+
   // MARK: - Reset
 
   /// Reseta todas as preferências (útil para testes)
@@ -280,6 +293,7 @@ enum AppSettingsStorage {
     searchMode = defaultSearchMode
     UserDefaults.standard.removeObject(forKey: learningEnabledKey)
     UserDefaults.standard.removeObject(forKey: avoidRepeatsLimitKey)
+    UserDefaults.standard.removeObject(forKey: seedVersionKey)
   }
 
   /// Reseta apenas as configurações de aprendizado

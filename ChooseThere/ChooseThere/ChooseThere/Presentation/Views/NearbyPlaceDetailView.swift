@@ -6,20 +6,36 @@
 //
 
 import MapKit
+import SwiftData
 import SwiftUI
 
 /// View de detalhe mínimo para lugares do Apple Maps (NearbyPlace)
-/// Mostra nome, endereço, mapa e ação "Abrir no Maps"
+/// Mostra nome, endereço, mapa, ação "Abrir no Maps" e "Salvar na minha base"
 struct NearbyPlaceDetailView: View {
   let place: NearbyPlace
 
   @Environment(AppRouter.self) private var router
+  @Environment(\.modelContext) private var modelContext
   @State private var cameraPosition: MapCameraPosition = .automatic
+
+  // MARK: - Save State
+
+  @State private var isSaved = false
+  @State private var isSaving = false
+  @State private var showingSaveError = false
 
   var body: some View {
     ZStack {
       AppColors.background.ignoresSafeArea()
       contentView
+    }
+    .onAppear {
+      refreshSavedState()
+    }
+    .alert("Não foi possível salvar", isPresented: $showingSaveError) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text("Tente novamente em instantes.")
     }
   }
 
@@ -211,6 +227,32 @@ struct NearbyPlaceDetailView: View {
       .accessibilityLabel("Abrir no Maps")
       .accessibilityHint("Abre o Apple Maps com direções até \(place.name)")
 
+      // Salvar na minha base
+      Button {
+        saveToMyBase()
+      } label: {
+        HStack {
+          if isSaving {
+            ProgressView()
+              .tint(AppColors.textPrimary)
+          } else {
+            Image(systemName: isSaved ? "checkmark.circle.fill" : "plus.circle.fill")
+            Text(isSaved ? "Salvo na minha base" : "Salvar na minha base")
+          }
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(isSaved ? AppColors.success : AppColors.textPrimary)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 48)
+        .background(
+          isSaved ? AppColors.success.opacity(0.12) : AppColors.accent,
+          in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+      }
+      .disabled(isSaved || isSaving)
+      .accessibilityLabel(isSaved ? "Já salvo na minha base" : "Salvar na minha base")
+      .accessibilityHint("Adiciona este lugar à sua lista de restaurantes em Minha Base")
+
       HStack(spacing: 12) {
         // Botão para sortear outro
         Button {
@@ -283,6 +325,60 @@ struct NearbyPlaceDetailView: View {
     guard let url = URL(string: "tel://\(cleaned)") else { return }
     UIApplication.shared.open(url)
   }
+
+  // MARK: - Save to Minha Base
+
+  /// `Restaurant.makeAppleMapsID(from:)` is deterministic per `NearbyPlace.id`, so saving
+  /// the same place twice always resolves to the same row — this just checks whether
+  /// that row already exists to show the checkmark state instead of a plain button.
+  private func refreshSavedState() {
+    let repository = SwiftDataRestaurantRepository(context: modelContext)
+    let id = Restaurant.makeAppleMapsID(from: place.id)
+    isSaved = (try? repository.fetch(id: id)) != nil
+  }
+
+  private func saveToMyBase() {
+    guard !isSaved, !isSaving else { return }
+    isSaving = true
+
+    let repository = SwiftDataRestaurantRepository(context: modelContext)
+    let cuisine = place.cuisineHint ?? CuisineMapper.resolve(category: nil, tags: [], name: place.name)
+    let parsedCity = AppSettingsStorage.parseSelectedCity()
+
+    let restaurant = Restaurant(
+      id: Restaurant.makeAppleMapsID(from: place.id),
+      name: place.name,
+      category: cuisine.rawValue,
+      address: place.address ?? "",
+      city: parsedCity?.city ?? "",
+      state: parsedCity?.state ?? "",
+      tags: [],
+      notes: "",
+      externalLink: place.externalLink,
+      lat: place.latitude,
+      lng: place.longitude,
+      // Coordenadas já vêm resolvidas do Apple Maps — ao contrário de um restaurante
+      // criado manualmente, não há necessidade do enriquecimento de localização.
+      applePlaceResolved: true,
+      applePlaceResolvedAt: Date(),
+      applePlaceName: place.name,
+      applePlaceAddress: place.address,
+      cuisine: cuisine,
+      origin: .appleMaps
+    )
+
+    do {
+      try repository.create(restaurant)
+      isSaved = true
+    } catch RestaurantRepositoryError.duplicateID {
+      // Já estava salvo — apenas refletir o estado, sem erro visível ao usuário.
+      isSaved = true
+    } catch {
+      showingSaveError = true
+    }
+
+    isSaving = false
+  }
 }
 
 #Preview {
@@ -297,5 +393,6 @@ struct NearbyPlaceDetailView: View {
 
   return NearbyPlaceDetailView(place: samplePlace)
     .environment(AppRouter())
+    .modelContainer(for: RestaurantModel.self, inMemory: true)
 }
 

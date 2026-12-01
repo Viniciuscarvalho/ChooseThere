@@ -21,12 +21,14 @@ final class BackupImportServiceTests: XCTestCase {
   override func setUp() {
     super.setUp()
     setupInMemoryContainer()
+    AppSettingsStorage.resetAll()
   }
 
   override func tearDown() {
     sut = nil
     context = nil
     container = nil
+    AppSettingsStorage.resetAll()
     super.tearDown()
   }
 
@@ -43,21 +45,32 @@ final class BackupImportServiceTests: XCTestCase {
   private func makeRestaurant(
     id: String,
     name: String,
-    isFavorite: Bool = false
+    isFavorite: Bool = false,
+    category: String = "Teste",
+    tags: [String] = [],
+    cuisine: String? = nil,
+    origin: String? = nil,
+    isArchived: Bool? = nil
   ) -> BackupRestaurant {
+    // `cuisine`/`origin`/`isArchived` default to nil — exactly what a schema v1 backup
+    // (predating these fields) decodes to. Tests that care about v2 behavior pass them
+    // explicitly.
     BackupRestaurant(
       id: id,
       name: name,
-      category: "Teste",
+      category: category,
       address: "Rua Teste",
       city: "São Paulo",
       state: "SP",
-      tags: [],
+      tags: tags,
       notes: "",
       externalLink: nil,
       lat: -23.5505,
       lng: -46.6333,
-      isFavorite: isFavorite
+      isFavorite: isFavorite,
+      cuisine: cuisine,
+      origin: origin,
+      isArchived: isArchived
     )
   }
 
@@ -118,7 +131,12 @@ final class BackupImportServiceTests: XCTestCase {
     return try? context.fetch(descriptor).first
   }
 
-  private func insertRestaurant(id: String, name: String) {
+  private func insertRestaurant(
+    id: String,
+    name: String,
+    origin: String = RestaurantOrigin.seed.rawValue,
+    isArchived: Bool = false
+  ) {
     let model = RestaurantModel(
       id: id,
       name: name,
@@ -130,7 +148,9 @@ final class BackupImportServiceTests: XCTestCase {
       notes: "",
       externalLink: nil,
       lat: 0,
-      lng: 0
+      lng: 0,
+      origin: origin,
+      isArchived: isArchived
     )
     context.insert(model)
     try! context.save()
@@ -474,6 +494,110 @@ final class BackupImportServiceTests: XCTestCase {
     XCTAssertTrue(summary.contains("5 restaurante(s) atualizado(s)"))
     XCTAssertTrue(summary.contains("20 visita(s) importada(s)"))
     XCTAssertTrue(summary.contains("8 visita(s) atualizada(s)"))
+  }
+
+  // MARK: - Schema v2: Cuisine & Origin
+
+  func testReplaceAll_V1StyleBackup_ResolvesCuisineViaMapper() async throws {
+    // A v1 backup has no "cuisine"/"origin" keys — `makeRestaurant` with no cuisine/origin
+    // arguments simulates exactly that (both nil, as a real v1 JSON would decode).
+    let backup = makeBackup(restaurants: [
+      makeRestaurant(id: "1", name: "Pizzaria Bella", category: "italian", tags: ["pizza"])
+    ])
+
+    _ = try await sut.apply(backup, mode: .replaceAll)
+
+    let model = fetchRestaurant(id: "1")
+    XCTAssertEqual(model?.cuisineRaw, Cuisine.italiana.rawValue)
+    XCTAssertEqual(model?.origin, RestaurantOrigin.seed.rawValue, "v1 backups default to seed origin")
+  }
+
+  func testReplaceAll_V2StyleBackup_CarriesExplicitCuisineAndOrigin() async throws {
+    let backup = makeBackup(restaurants: [
+      makeRestaurant(
+        id: "1",
+        name: "Meu Restaurante Favorito",
+        category: "italian",
+        cuisine: Cuisine.contemporanea.rawValue, // deliberately NOT what category implies
+        origin: RestaurantOrigin.user.rawValue,
+        isArchived: false
+      )
+    ])
+
+    _ = try await sut.apply(backup, mode: .replaceAll)
+
+    let model = fetchRestaurant(id: "1")
+    XCTAssertEqual(model?.cuisineRaw, Cuisine.contemporanea.rawValue, "explicit cuisine must win over CuisineMapper")
+    XCTAssertEqual(model?.origin, RestaurantOrigin.user.rawValue, "user-created restaurants must survive a backup round-trip as user-origin")
+  }
+
+  func testReplaceAll_ResetsSeedVersion() async throws {
+    AppSettingsStorage.seedVersion = 1
+    let backup = makeBackup(restaurants: [makeRestaurant(id: "1", name: "Rest 1")])
+
+    _ = try await sut.apply(backup, mode: .replaceAll)
+
+    XCTAssertEqual(
+      AppSettingsStorage.seedVersion, 0,
+      "replaceAll must reset seedVersion so the seeder re-syncs the bundled catalog on next launch"
+    )
+  }
+
+  func testMergeByID_DoesNotOverwriteLocalOriginOrArchivedStatus() async throws {
+    // Arrange: a user-created restaurant that's been archived locally.
+    insertRestaurant(id: "user-1", name: "Meu Restaurante", origin: RestaurantOrigin.user.rawValue, isArchived: true)
+
+    // A backup entry for the same id claims to be a seed restaurant, not archived —
+    // this must NOT overwrite the local origin/isArchived state.
+    let backup = makeBackup(restaurants: [
+      makeRestaurant(id: "user-1", name: "Meu Restaurante Atualizado", origin: RestaurantOrigin.seed.rawValue, isArchived: false)
+    ])
+
+    _ = try await sut.apply(backup, mode: .mergeByID)
+
+    let model = fetchRestaurant(id: "user-1")
+    XCTAssertEqual(model?.name, "Meu Restaurante Atualizado", "curatorial fields still update")
+    XCTAssertEqual(model?.origin, RestaurantOrigin.user.rawValue, "origin must not be overwritten by mergeByID")
+    XCTAssertEqual(model?.isArchived, true, "isArchived must not be overwritten by mergeByID")
+  }
+
+  func testDecode_V1JSONMissingNewFields_DecodesWithNilDefaults() throws {
+    // A hand-written v1-shaped JSON blob — no cuisine/origin/isArchived/signatureDish/
+    // localImageFilename/tripAdvisorURL/iFoodURL/ride99URL/imageURL keys at all.
+    let json = """
+    {
+      "schemaVersion": 1,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "restaurants": [
+        {
+          "id": "1",
+          "name": "Old Restaurant",
+          "category": "italian",
+          "address": "Rua Teste",
+          "city": "São Paulo",
+          "state": "SP",
+          "tags": ["pizza"],
+          "notes": "",
+          "externalLink": null,
+          "lat": -23.5505,
+          "lng": -46.6333,
+          "isFavorite": false
+        }
+      ],
+      "visits": []
+    }
+    """
+    let data = Data(json.utf8)
+
+    let decoded = try BackupCodec().decode(from: data)
+
+    XCTAssertEqual(decoded.restaurants.count, 1)
+    let restaurant = decoded.restaurants[0]
+    XCTAssertNil(restaurant.cuisine)
+    XCTAssertNil(restaurant.origin)
+    XCTAssertNil(restaurant.isArchived)
+    XCTAssertNil(restaurant.tripAdvisorURL)
+    XCTAssertNil(restaurant.imageURL)
   }
 
   func testBackupImportResult_TotalAffected() {

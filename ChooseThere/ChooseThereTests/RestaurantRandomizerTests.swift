@@ -37,7 +37,8 @@ extension Restaurant {
     lng: Double = -46.63,
     isFavorite: Bool = false,
     ratingAverage: Double = 0,
-    ratingCount: Int = 0
+    ratingCount: Int = 0,
+    cuisine: Cuisine? = nil
   ) -> Restaurant {
     Restaurant(
       id: id,
@@ -58,7 +59,11 @@ extension Restaurant {
       applePlaceAddress: nil,
       ratingAverage: ratingAverage,
       ratingCount: ratingCount,
-      ratingLastVisitedAt: nil
+      ratingLastVisitedAt: nil,
+      // Defaults to CuisineMapper resolution (category → tags → name) so tests that
+      // don't care about cuisine keep working unchanged; tests exercising cuisine
+      // filtering pass it explicitly for clarity.
+      cuisine: cuisine ?? CuisineMapper.resolve(category: category, tags: tags, name: name)
     )
   }
 }
@@ -118,17 +123,17 @@ final class RestaurantRandomizerTests: XCTestCase {
     XCTAssertEqual(result?.id, "c")
   }
 
-  // MARK: - Desired Tags Filter
+  // MARK: - Desired Cuisine Filter
 
-  func testDesiredTagsFilterIncludesOnlyMatching() {
+  func testDesiredCuisineFilterIncludesOnlyMatching() {
     let randomizer = RestaurantRandomizer()
     let restaurants = [
-      Restaurant.fixture(id: "japanese", tags: ["japanese", "sushi"]),
-      Restaurant.fixture(id: "italian", tags: ["italian", "pasta"]),
-      Restaurant.fixture(id: "mexican", tags: ["mexican", "tacos"])
+      Restaurant.fixture(id: "japanese", cuisine: .japonesa),
+      Restaurant.fixture(id: "italian", cuisine: .italiana),
+      Restaurant.fixture(id: "mexican", cuisine: .outros)
     ]
     var context = PreferenceContext()
-    context.desiredTags = ["japanese"]
+    context.desiredCuisines = [.japonesa]
 
     // Run multiple times to ensure only japanese is picked
     for _ in 0..<10 {
@@ -137,44 +142,47 @@ final class RestaurantRandomizerTests: XCTestCase {
     }
   }
 
-  func testDesiredTagsAreCaseInsensitive() {
+  func testDesiredCuisineFilterMatchesAnyOfMultiple() {
     let randomizer = RestaurantRandomizer()
     let restaurants = [
-      Restaurant.fixture(id: "a", tags: ["Japanese"]),
-      Restaurant.fixture(id: "b", tags: ["italian"])
+      Restaurant.fixture(id: "a", cuisine: .japonesa),
+      Restaurant.fixture(id: "b", cuisine: .italiana),
+      Restaurant.fixture(id: "c", cuisine: .hamburguer)
     ]
     var context = PreferenceContext()
-    context.desiredTags = ["JAPANESE"]
+    context.desiredCuisines = [.japonesa, .italiana]
 
-    let result = randomizer.pick(from: restaurants, context: context, excludeRestaurantIDs: [])
-
-    XCTAssertEqual(result?.id, "a")
+    for _ in 0..<20 {
+      let result = randomizer.pick(from: restaurants, context: context, excludeRestaurantIDs: [])
+      XCTAssertNotEqual(result?.id, "c")
+    }
   }
 
-  // MARK: - Avoid Tags Filter
-
-  func testAvoidTagsFilterExcludesMatching() {
+  /// Regression test for the bug this rewrite fixes: the old implementation matched
+  /// only against `tags` and never consulted `category` at all, so a restaurant whose
+  /// category was the desired cuisine but whose tags disagreed was invisible to the
+  /// filter (this happens for real in the seed data — see the izakaya/boteco cases).
+  func testDesiredCuisineFilterConsultsCategoryNotJustTags() {
     let randomizer = RestaurantRandomizer()
-    let restaurants = [
-      Restaurant.fixture(id: "a", tags: ["spicy"]),
-      Restaurant.fixture(id: "b", tags: ["mild"])
-    ]
+    let restaurant = Restaurant.fixture(id: "izakaya", category: "japanese", tags: ["boteco"])
     var context = PreferenceContext()
-    context.avoidTags = ["spicy"]
+    context.desiredCuisines = [.japonesa]
 
-    let result = randomizer.pick(from: restaurants, context: context, excludeRestaurantIDs: [])
+    let result = randomizer.pick(from: [restaurant], context: context, excludeRestaurantIDs: [])
 
-    XCTAssertEqual(result?.id, "b")
+    XCTAssertEqual(result?.id, "izakaya", "category must be consulted, not just tags")
   }
 
-  func testAvoidTagsAreCaseInsensitive() {
+  // MARK: - Avoid Cuisine Filter
+
+  func testAvoidCuisineFilterExcludesMatching() {
     let randomizer = RestaurantRandomizer()
     let restaurants = [
-      Restaurant.fixture(id: "a", tags: ["SPICY"]),
-      Restaurant.fixture(id: "b", tags: ["mild"])
+      Restaurant.fixture(id: "a", cuisine: .hamburguer),
+      Restaurant.fixture(id: "b", cuisine: .italiana)
     ]
     var context = PreferenceContext()
-    context.avoidTags = ["spicy"]
+    context.avoidCuisines = [.hamburguer]
 
     let result = randomizer.pick(from: restaurants, context: context, excludeRestaurantIDs: [])
 
@@ -232,15 +240,13 @@ final class RestaurantRandomizerTests: XCTestCase {
   func testCombinedFiltersWork() {
     let randomizer = RestaurantRandomizer()
     let restaurants = [
-      Restaurant.fixture(id: "perfect", tags: ["japanese"], lat: -23.5632, lng: -46.6541),
-      Restaurant.fixture(id: "wrong-tag", tags: ["italian"], lat: -23.5632, lng: -46.6541),
-      Restaurant.fixture(id: "too-far", tags: ["japanese"], lat: -30.0, lng: -50.0),
-      Restaurant.fixture(id: "avoid-tag", tags: ["japanese", "spicy"], lat: -23.5632, lng: -46.6541)
+      Restaurant.fixture(id: "perfect", lat: -23.5632, lng: -46.6541, cuisine: .japonesa),
+      Restaurant.fixture(id: "avoided-cuisine", lat: -23.5632, lng: -46.6541, cuisine: .bar),
+      Restaurant.fixture(id: "too-far", lat: -30.0, lng: -50.0, cuisine: .japonesa)
     ]
 
     var context = PreferenceContext()
-    context.desiredTags = ["japanese"]
-    context.avoidTags = ["spicy"]
+    context.avoidCuisines = [.bar]
     context.radiusKm = 5
     context.userLocation = CLLocationCoordinate2D(latitude: -23.5632, longitude: -46.6541)
 
@@ -412,7 +418,7 @@ final class RestaurantRandomizerTests: XCTestCase {
       Restaurant.fixture(id: "italian-high", tags: ["italian"], ratingAverage: 5.0, ratingCount: 10)
     ]
     var context = PreferenceContext()
-    context.desiredTags = ["japanese"]
+    context.desiredCuisines = [.japonesa]
     context.ratingPriority = .only
 
     let result = randomizer.pick(from: restaurants, context: context, excludeRestaurantIDs: [])
@@ -596,7 +602,7 @@ final class RestaurantRandomizerTests: XCTestCase {
     prefs.setWeight(forTag: "sushi", weight: 5.0)
 
     var context = PreferenceContext()
-    context.desiredTags = ["japanese"]
+    context.desiredCuisines = [.japonesa]
     context.learnedPreferences = prefs
 
     // Apenas restaurantes japoneses são candidatos, mas "sushi" é favorecido

@@ -57,6 +57,23 @@ struct Restaurant: Identifiable, Equatable, Hashable {
   /// Distância calculada em quilômetros (usada no modo "Perto de mim")
   var distanceKm: Double?
 
+  // MARK: - Taxonomy, Provenance & Local Imagery
+
+  /// Canonical Portuguese cuisine. Always resolved — either the persisted `cuisineRaw`
+  /// from the model, or a live `CuisineMapper` fallback for rows created before that
+  /// field existed. Never optional: every restaurant has a cuisine, even if it's `.outros`.
+  var cuisine: Cuisine
+  /// Where this row originated from. Scopes the seeder's upsert and delete semantics.
+  var origin: RestaurantOrigin
+  /// `true` for a seed-origin restaurant the user deleted — hidden from `fetchAll()`.
+  var isArchived: Bool
+  /// Filename of a locally-cached restaurant image (see `RestaurantImageStore`), if any.
+  var localImageFilename: String?
+  /// Where `localImageFilename` came from (e.g. "lookAround").
+  var imageSource: String?
+  /// A single suggested dish, shown on the card to convey what the food is like.
+  var signatureDish: String?
+
   // MARK: - Computed Properties
   
   /// Indica se o restaurante tem avaliações
@@ -100,7 +117,13 @@ struct Restaurant: Identifiable, Equatable, Hashable {
     iFoodURL: URL? = nil,
     ride99URL: URL? = nil,
     imageURL: URL? = nil,
-    distanceKm: Double? = nil
+    distanceKm: Double? = nil,
+    cuisine: Cuisine = .outros,
+    origin: RestaurantOrigin = .seed,
+    isArchived: Bool = false,
+    localImageFilename: String? = nil,
+    imageSource: String? = nil,
+    signatureDish: String? = nil
   ) {
     self.id = id
     self.name = name
@@ -126,6 +149,12 @@ struct Restaurant: Identifiable, Equatable, Hashable {
     self.ride99URL = ride99URL
     self.imageURL = imageURL
     self.distanceKm = distanceKm
+    self.cuisine = cuisine
+    self.origin = origin
+    self.isArchived = isArchived
+    self.localImageFilename = localImageFilename
+    self.imageSource = imageSource
+    self.signatureDish = signatureDish
   }
 }
 
@@ -158,6 +187,33 @@ extension Restaurant {
     self.iFoodURL = model.iFoodURL.flatMap { URL(string: $0) }
     self.ride99URL = model.ride99URL.flatMap { URL(string: $0) }
     self.imageURL = model.imageURL.flatMap { URL(string: $0) }
+
+    // Taxonomy, Provenance & Local Imagery
+    self.cuisine = model.cuisineRaw.flatMap(Cuisine.init(rawValue:))
+      ?? CuisineMapper.resolve(category: model.category, tags: model.tags, name: model.name)
+    self.origin = RestaurantOrigin(rawValue: model.origin) ?? .seed
+    self.isArchived = model.isArchived
+    self.localImageFilename = model.localImageFilename
+    self.imageSource = model.imageSource
+    self.signatureDish = model.signatureDish
+  }
+}
+
+// MARK: - ID Generation
+
+extension Restaurant {
+  /// Generates a globally-unique id for a user-created restaurant. Prefixed so it can
+  /// never collide with a seed id — `RestaurantModel.id` is `@Attribute(.unique)`, so a
+  /// collision would throw on insert.
+  static func makeUserID() -> String {
+    "user-\(UUID().uuidString)"
+  }
+
+  /// Generates a stable id for a restaurant saved from an Apple Maps ("Perto de mim")
+  /// result, reusing `NearbyPlace.id` (itself a stable hash of name + coordinates) so
+  /// saving the same place twice always resolves to the same row instead of duplicating it.
+  static func makeAppleMapsID(from placeID: String) -> String {
+    "am-\(placeID)"
   }
 }
 

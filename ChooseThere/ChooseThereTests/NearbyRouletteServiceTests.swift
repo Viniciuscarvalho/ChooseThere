@@ -62,8 +62,24 @@ struct NearbyRouletteServiceTests {
     func fetchUnresolvedLocations() throws -> [Restaurant] { [] }
     
     func updateExternalLinks(id: String, tripAdvisorURL: URL?, iFoodURL: URL?, ride99URL: URL?, imageURL: URL?) throws {}
-    
+
     func updateExternalLink(id: String, externalLink: URL?) throws {}
+
+    func create(_ restaurant: Restaurant) throws { restaurants.append(restaurant) }
+
+    func update(_ restaurant: Restaurant) throws {
+      guard let index = restaurants.firstIndex(where: { $0.id == restaurant.id }) else { return }
+      restaurants[index] = restaurant
+    }
+
+    func delete(id: String) throws { restaurants.removeAll { $0.id == id } }
+
+    func archive(id: String) throws {
+      guard let index = restaurants.firstIndex(where: { $0.id == id }) else { return }
+      restaurants[index].isArchived = true
+    }
+
+    func updateImage(id: String, localFilename: String?, source: String?) throws {}
   }
   
   // MARK: - Test Data

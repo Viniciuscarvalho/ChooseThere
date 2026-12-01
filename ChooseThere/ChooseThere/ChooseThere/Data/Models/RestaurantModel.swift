@@ -56,6 +56,28 @@ final class RestaurantModel {
   /// URL de imagem do restaurante (curada manualmente, maior prioridade)
   var imageURL: String? = nil
 
+  // MARK: - Taxonomy, Provenance & Local Imagery
+
+  /// `Cuisine.rawValue` — persisted resolution of category/tags into the canonical
+  /// Portuguese taxonomy. `nil` on rows created before this field existed; backfilled
+  /// once by `CuisineBackfillMigration`. Always resolve through `Restaurant.cuisine`
+  /// (which falls back to `CuisineMapper` when this is nil) rather than reading raw.
+  var cuisineRaw: String? = nil
+  /// `RestaurantOrigin.rawValue`. Scopes `RestaurantSeeder`'s upsert (only `"seed"` rows
+  /// are touched) and decides delete semantics (archive vs. hard-delete).
+  var origin: String = RestaurantOrigin.seed.rawValue
+  /// Soft-delete flag for seed-origin restaurants: hidden from `fetchAll()` but not
+  /// removed, so a reseed can never resurrect something the user deleted.
+  var isArchived: Bool = false
+  /// Filename (not full path) of a locally-cached restaurant image under
+  /// `RestaurantImageStore`'s directory, e.g. from an Apple Look Around snapshot.
+  var localImageFilename: String? = nil
+  /// Where `localImageFilename` came from (e.g. "lookAround"). `nil` when there is none.
+  var imageSource: String? = nil
+  /// A single suggested dish, e.g. "Peça: Moqueca de banana-da-terra" — conveys what the
+  /// food is like without needing a photo or a full menu/dish data model.
+  var signatureDish: String? = nil
+
   init(
     id: String,
     name: String,
@@ -79,7 +101,13 @@ final class RestaurantModel {
     tripAdvisorURL: String? = nil,
     iFoodURL: String? = nil,
     ride99URL: String? = nil,
-    imageURL: String? = nil
+    imageURL: String? = nil,
+    cuisineRaw: String? = nil,
+    origin: String = RestaurantOrigin.seed.rawValue,
+    isArchived: Bool = false,
+    localImageFilename: String? = nil,
+    imageSource: String? = nil,
+    signatureDish: String? = nil
   ) {
     self.id = id
     self.name = name
@@ -104,6 +132,85 @@ final class RestaurantModel {
     self.iFoodURL = iFoodURL
     self.ride99URL = ride99URL
     self.imageURL = imageURL
+    self.cuisineRaw = cuisineRaw
+    self.origin = origin
+    self.isArchived = isArchived
+    self.localImageFilename = localImageFilename
+    self.imageSource = imageSource
+    self.signatureDish = signatureDish
+  }
+}
+
+// MARK: - Mapping
+
+extension RestaurantModel {
+  /// Builds a model from a domain `Restaurant`, the mirror of `Restaurant.init(from:)`.
+  /// Used by `create(_:)`/`update(_:)` in `SwiftDataRestaurantRepository`.
+  convenience init(from restaurant: Restaurant) {
+    self.init(
+      id: restaurant.id,
+      name: restaurant.name,
+      category: restaurant.category,
+      address: restaurant.address,
+      city: restaurant.city,
+      state: restaurant.state,
+      tags: restaurant.tags,
+      notes: restaurant.notes,
+      externalLink: restaurant.externalLink?.absoluteString,
+      lat: restaurant.lat,
+      lng: restaurant.lng,
+      isFavorite: restaurant.isFavorite,
+      applePlaceResolved: restaurant.applePlaceResolved,
+      applePlaceResolvedAt: restaurant.applePlaceResolvedAt,
+      applePlaceName: restaurant.applePlaceName,
+      applePlaceAddress: restaurant.applePlaceAddress,
+      ratingAverage: restaurant.ratingAverage,
+      ratingCount: restaurant.ratingCount,
+      ratingLastVisitedAt: restaurant.ratingLastVisitedAt,
+      tripAdvisorURL: restaurant.tripAdvisorURL?.absoluteString,
+      iFoodURL: restaurant.iFoodURL?.absoluteString,
+      ride99URL: restaurant.ride99URL?.absoluteString,
+      imageURL: restaurant.imageURL?.absoluteString,
+      cuisineRaw: restaurant.cuisine.rawValue,
+      origin: restaurant.origin.rawValue,
+      isArchived: restaurant.isArchived,
+      localImageFilename: restaurant.localImageFilename,
+      imageSource: restaurant.imageSource,
+      signatureDish: restaurant.signatureDish
+    )
+  }
+
+  /// Copies every field from `restaurant` onto this model, except `id`. Used by
+  /// `update(_:)` — a full overwrite, not a partial patch.
+  func apply(from restaurant: Restaurant) {
+    name = restaurant.name
+    category = restaurant.category
+    address = restaurant.address
+    city = restaurant.city
+    state = restaurant.state
+    tags = restaurant.tags
+    notes = restaurant.notes
+    externalLink = restaurant.externalLink?.absoluteString
+    lat = restaurant.lat
+    lng = restaurant.lng
+    isFavorite = restaurant.isFavorite
+    applePlaceResolved = restaurant.applePlaceResolved
+    applePlaceResolvedAt = restaurant.applePlaceResolvedAt
+    applePlaceName = restaurant.applePlaceName
+    applePlaceAddress = restaurant.applePlaceAddress
+    ratingAverage = restaurant.ratingAverage
+    ratingCount = restaurant.ratingCount
+    ratingLastVisitedAt = restaurant.ratingLastVisitedAt
+    tripAdvisorURL = restaurant.tripAdvisorURL?.absoluteString
+    iFoodURL = restaurant.iFoodURL?.absoluteString
+    ride99URL = restaurant.ride99URL?.absoluteString
+    imageURL = restaurant.imageURL?.absoluteString
+    cuisineRaw = restaurant.cuisine.rawValue
+    origin = restaurant.origin.rawValue
+    isArchived = restaurant.isArchived
+    localImageFilename = restaurant.localImageFilename
+    imageSource = restaurant.imageSource
+    signatureDish = restaurant.signatureDish
   }
 }
 

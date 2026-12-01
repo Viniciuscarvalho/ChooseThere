@@ -258,6 +258,107 @@ final class LearnedPreferencesStoreTests: XCTestCase {
     XCTAssertEqual(loaded.weight(forTag: "sushi"), 2.5)
   }
 
+  // MARK: - v1 → v2 Migration (categoryWeights → Cuisine slugs)
+
+  func testMigration_V1CategoryWeights_ResolveToCuisineSlugs() {
+    // Simulate a v1-shaped save: categoryWeights keyed by a raw category string, not a
+    // Cuisine slug.
+    let v1 = LearnedPreferences(
+      version: 1,
+      tagWeights: [:],
+      categoryWeights: ["japanese": 2.0],
+      updatedAt: Date()
+    )
+    let data = try! JSONEncoder().encode(v1)
+    testUserDefaults.set(data, forKey: "learnedPreferences")
+
+    let migrated = sut.load()
+
+    XCTAssertEqual(migrated.version, LearnedPreferences.currentVersion)
+    XCTAssertEqual(migrated.weight(forCategory: Cuisine.japonesa.rawValue), 2.0)
+    XCTAssertEqual(migrated.weight(forCategory: "japanese"), 0.0, "the old raw key must not remain")
+  }
+
+  func testMigration_UnknownCategoryKey_FallsBackToOutros() {
+    // A stray Apple Maps display label ("Restaurante") that never matched any of the 9
+    // official categories — this is exactly the kind of key that used to sit unused in
+    // categoryWeights before the taxonomy existed.
+    let v1 = LearnedPreferences(
+      version: 1,
+      tagWeights: [:],
+      categoryWeights: ["restaurante": 1.5],
+      updatedAt: Date()
+    )
+    let data = try! JSONEncoder().encode(v1)
+    testUserDefaults.set(data, forKey: "learnedPreferences")
+
+    let migrated = sut.load()
+
+    XCTAssertEqual(migrated.weight(forCategory: Cuisine.outros.rawValue), 1.5)
+  }
+
+  func testMigration_MultipleKeysCollapsingToSameCuisine_AreAveragedNotSummed() {
+    // Two old category keys that both resolve to .outros (neither is one of the 9
+    // official categories) must be averaged, not summed — summing risks exceeding the
+    // ±5 clamp and silently double-counting what was really the same bucket.
+    let v1 = LearnedPreferences(
+      version: 1,
+      tagWeights: [:],
+      categoryWeights: ["restaurante": 3.0, "estabelecimento": 1.0],
+      updatedAt: Date()
+    )
+    let data = try! JSONEncoder().encode(v1)
+    testUserDefaults.set(data, forKey: "learnedPreferences")
+
+    let migrated = sut.load()
+
+    XCTAssertEqual(migrated.weight(forCategory: Cuisine.outros.rawValue), 2.0, "(3.0 + 1.0) / 2")
+  }
+
+  func testMigration_LeavesTagWeightsUntouched() {
+    let v1 = LearnedPreferences(
+      version: 1,
+      tagWeights: ["sushi": 2.5],
+      categoryWeights: ["japanese": 2.0],
+      updatedAt: Date()
+    )
+    let data = try! JSONEncoder().encode(v1)
+    testUserDefaults.set(data, forKey: "learnedPreferences")
+
+    let migrated = sut.load()
+
+    XCTAssertEqual(migrated.weight(forTag: "sushi"), 2.5)
+  }
+
+  func testMigration_AlreadyAtCurrentVersion_IsANoOp() {
+    var prefs = LearnedPreferences.empty()
+    prefs.setWeight(forCategory: Cuisine.japonesa.rawValue, weight: 2.0)
+    sut.save(prefs)
+
+    let loaded = sut.load()
+
+    XCTAssertEqual(loaded.version, LearnedPreferences.currentVersion)
+    XCTAssertEqual(loaded.weight(forCategory: Cuisine.japonesa.rawValue), 2.0)
+  }
+
+  func testMigration_PersistsMigratedResultSoItRunsOnce() {
+    let v1 = LearnedPreferences(
+      version: 1,
+      tagWeights: [:],
+      categoryWeights: ["japanese": 2.0],
+      updatedAt: Date()
+    )
+    let data = try! JSONEncoder().encode(v1)
+    testUserDefaults.set(data, forKey: "learnedPreferences")
+
+    _ = sut.load()
+    let storedData = testUserDefaults.data(forKey: "learnedPreferences")!
+    let stored = try! JSONDecoder().decode(LearnedPreferences.self, from: storedData)
+
+    XCTAssertEqual(stored.version, LearnedPreferences.currentVersion)
+    XCTAssertNil(stored.categoryWeights["japanese"])
+  }
+
   // MARK: - Empty Tags
 
   func testApplyRating_EmptyTags_OnlyAffectsCategory() {
