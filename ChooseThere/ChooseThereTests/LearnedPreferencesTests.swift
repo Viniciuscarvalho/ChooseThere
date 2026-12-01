@@ -8,6 +8,7 @@
 import XCTest
 @testable import ChooseThere
 
+@MainActor
 final class LearnedPreferencesTests: XCTestCase {
   // MARK: - Empty Initialization
 

@@ -111,6 +111,8 @@ final class SmartRouletteService: SmartRouletteProtocol {
     }
 
     // 5. Fallback final: sorteio sem exclusões
+    // Sem exclusões, o passo 3 já fez exatamente esta tentativa
+    guard !allExcludes.isEmpty else { return nil }
     return randomizer.pick(
       from: restaurants,
       context: enrichedContext,

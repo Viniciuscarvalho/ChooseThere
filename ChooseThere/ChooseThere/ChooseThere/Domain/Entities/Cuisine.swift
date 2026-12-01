@@ -15,7 +15,7 @@ import SwiftUI
 /// `rawValue` is a stable ASCII slug: it is what gets persisted (SwiftData, backups,
 /// `LearnedPreferences` weights) and must never change once shipped, even if
 /// `displayName` wording changes later. `displayName` is the only thing users see.
-enum Cuisine: String, CaseIterable, Codable, Identifiable, Sendable {
+nonisolated enum Cuisine: String, CaseIterable, Codable, Identifiable, Sendable {
   case brasileira
   case bar
   case japonesa
@@ -78,7 +78,7 @@ enum Cuisine: String, CaseIterable, Codable, Identifiable, Sendable {
   }
 
   /// Primary color for gradients, placeholders, and generated artwork.
-  var primaryColor: Color {
+  @MainActor var primaryColor: Color {
     switch self {
     case .brasileira: Color(hex: 0x009739) // Verde Brasil
     case .bar: Color(hex: 0x9B59B6) // Roxo noturno
@@ -94,7 +94,7 @@ enum Cuisine: String, CaseIterable, Codable, Identifiable, Sendable {
   }
 
   /// Secondary color for gradients.
-  var secondaryColor: Color {
+  @MainActor var secondaryColor: Color {
     switch self {
     case .brasileira: Color(hex: 0xFEDF00) // Amarelo Brasil
     case .bar: Color(hex: 0x2C3E50) // Azul escuro

@@ -10,6 +10,7 @@ import XCTest
 
 /// Testes de integração que simulam o fluxo completo:
 /// aplicar rating → atualizar prefs → usar randomizer com contexto
+@MainActor
 final class PreferenceLearningIntegrationTests: XCTestCase {
   // MARK: - Properties
 
@@ -20,8 +21,8 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
 
   // MARK: - Setup/Teardown
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     testUserDefaults = UserDefaults(suiteName: "test.chooseThere.preferences")!
     testUserDefaults.removePersistentDomain(forName: "test.chooseThere.preferences")
 
@@ -33,13 +34,13 @@ final class PreferenceLearningIntegrationTests: XCTestCase {
     randomizer = RestaurantRandomizer()
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     testUserDefaults.removePersistentDomain(forName: "test.chooseThere.preferences")
     learningService = nil
     prefsStore = nil
     randomizer = nil
     testUserDefaults = nil
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Integration Tests

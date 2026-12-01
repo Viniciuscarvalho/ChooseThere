@@ -8,6 +8,7 @@
 import XCTest
 @testable import ChooseThere
 
+@MainActor
 final class PreferenceLearningServiceTests: XCTestCase {
   // MARK: - Properties
 
@@ -17,8 +18,8 @@ final class PreferenceLearningServiceTests: XCTestCase {
 
   // MARK: - Setup/Teardown
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     mockStore = MockLearnedPreferencesStore()
     learningEnabled = true
     sut = PreferenceLearningService(
@@ -27,10 +28,10 @@ final class PreferenceLearningServiceTests: XCTestCase {
     )
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     sut = nil
     mockStore = nil
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Learning Enabled Tests

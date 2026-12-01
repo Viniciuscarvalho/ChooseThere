@@ -8,19 +8,20 @@
 import XCTest
 @testable import ChooseThere
 
+@MainActor
 final class NearbyCacheStoreTests: XCTestCase {
   // MARK: - Setup/Teardown
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     // Limpar cache antes de cada teste
     NearbyCacheStore.clear()
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     // Limpar cache após cada teste
     NearbyCacheStore.clear()
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Helper Methods

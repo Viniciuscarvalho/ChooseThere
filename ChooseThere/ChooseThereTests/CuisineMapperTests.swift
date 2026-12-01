@@ -7,6 +7,7 @@ import XCTest
 
 @testable import ChooseThere
 
+@MainActor
 final class CuisineMapperTests: XCTestCase {
 
   // MARK: - All 9 seeded categories resolve 1:1

@@ -150,8 +150,8 @@ final class RestaurantRatingAggregatorTests: XCTestCase {
   var restaurantRepository: MockRatingRepository!
   var aggregator: RestaurantRatingAggregator!
   
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     visitRepository = MockVisitRepository()
     restaurantRepository = MockRatingRepository()
     aggregator = RestaurantRatingAggregator(
@@ -160,11 +160,11 @@ final class RestaurantRatingAggregatorTests: XCTestCase {
     )
   }
   
-  override func tearDown() {
+  override func tearDown() async throws {
     visitRepository = nil
     restaurantRepository = nil
     aggregator = nil
-    super.tearDown()
+    try await super.tearDown()
   }
   
   // MARK: - Compute Tests

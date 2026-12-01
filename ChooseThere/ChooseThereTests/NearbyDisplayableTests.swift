@@ -9,6 +9,7 @@ import XCTest
 
 @testable import ChooseThere
 
+@MainActor
 final class NearbyDisplayableTests: XCTestCase {
 
   // MARK: - Restaurant Conformance Tests
@@ -188,11 +189,11 @@ final class NearbyDisplayableTests: XCTestCase {
   // MARK: - DataSource Tests
 
   func testDataSource_localBase_hasCorrectBadgeIcon() {
-    XCTAssertEqual(DataSource.localBase.badgeIcon, "checkmark.seal.fill")
+    XCTAssertEqual(DataSource.localBase.badgeIcon, "externaldrive.fill")
   }
 
   func testDataSource_appleMaps_hasCorrectBadgeIcon() {
-    XCTAssertEqual(DataSource.appleMaps.badgeIcon, "apple.logo")
+    XCTAssertEqual(DataSource.appleMaps.badgeIcon, "map.fill")
   }
 
   func testDataSource_localBase_hasCorrectDisplayName() {

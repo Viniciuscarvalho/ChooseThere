@@ -9,20 +9,21 @@ import XCTest
 
 @testable import ChooseThere
 
+@MainActor
 final class AppSettingsStorageTests: XCTestCase {
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     // Reset all settings before each test
     AppSettingsStorage.resetAll()
     AppSettingsStorage.hasCityOnboardingCompleted = false
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     // Clean up after each test
     AppSettingsStorage.resetAll()
     AppSettingsStorage.hasCityOnboardingCompleted = false
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Selected City

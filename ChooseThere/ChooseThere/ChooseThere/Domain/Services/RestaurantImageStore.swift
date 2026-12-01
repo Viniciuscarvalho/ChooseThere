@@ -21,12 +21,12 @@ actor RestaurantImageStore {
   private let fileManager = FileManager.default
 
   private lazy var directoryURL: URL? = {
-    guard let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+    guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
       return nil
     }
     let url = appSupport.appendingPathComponent("RestaurantImages", isDirectory: true)
     do {
-      try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     } catch {
       logger.error("Failed to create RestaurantImages directory: \(error.localizedDescription)")
       return nil

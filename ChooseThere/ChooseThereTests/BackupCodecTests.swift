@@ -8,6 +8,7 @@
 import XCTest
 @testable import ChooseThere
 
+@MainActor
 final class BackupCodecTests: XCTestCase {
   // MARK: - Properties
 
@@ -15,14 +16,14 @@ final class BackupCodecTests: XCTestCase {
 
   // MARK: - Setup/Teardown
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     sut = BackupCodec()
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     sut = nil
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Helper Methods
@@ -529,7 +530,7 @@ final class BackupCodecTests: XCTestCase {
 
   func testSupportedVersions() {
     XCTAssertEqual(BackupCodec.minimumSupportedVersion, 1)
-    XCTAssertEqual(BackupCodec.maximumSupportedVersion, 1)
+    XCTAssertEqual(BackupCodec.maximumSupportedVersion, 2)
   }
 }
 

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Usamos sua localização para mostrar restaurantes próximos.</string>
+	<string>Sua localização serve para filtrar por distância e mostrar a distância e o tempo até o lugar. Ela não é guardada.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSAppTransportSecurity</key>

@@ -8,6 +8,7 @@
 import XCTest
 @testable import ChooseThere
 
+@MainActor
 final class RecentHistoryServiceTests: XCTestCase {
   // MARK: - Properties
 
@@ -16,16 +17,16 @@ final class RecentHistoryServiceTests: XCTestCase {
 
   // MARK: - Setup/Teardown
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     mockRepository = MockHistoryVisitRepository()
     sut = RecentHistoryService(visitRepository: mockRepository)
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     sut = nil
     mockRepository = nil
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Tests

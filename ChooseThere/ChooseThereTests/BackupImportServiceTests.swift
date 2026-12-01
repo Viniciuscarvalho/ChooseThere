@@ -9,6 +9,7 @@ import SwiftData
 import XCTest
 @testable import ChooseThere
 
+@MainActor
 final class BackupImportServiceTests: XCTestCase {
   // MARK: - Properties
 
@@ -18,18 +19,18 @@ final class BackupImportServiceTests: XCTestCase {
 
   // MARK: - Setup/Teardown
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
+    try await super.setUp()
     setupInMemoryContainer()
     AppSettingsStorage.resetAll()
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     sut = nil
     context = nil
     container = nil
     AppSettingsStorage.resetAll()
-    super.tearDown()
+    try await super.tearDown()
   }
 
   // MARK: - Helper Methods

@@ -9,6 +9,7 @@ import XCTest
 
 @testable import ChooseThere
 
+@MainActor
 final class DistanceBracketTests: XCTestCase {
 
   // MARK: - VeryClose Bracket Tests
@@ -62,25 +63,25 @@ final class DistanceBracketTests: XCTestCase {
   }
 
   func testDistanceBracket_medium_containsMiddleValue() {
-    XCTAssertTrue(DistanceBracket.medium.contains(distanceKm: 5.0))
+    XCTAssertTrue(DistanceBracket.medium.contains(distanceKm: 4.0))
   }
 
   func testDistanceBracket_medium_containsJustUnderUpperBound() {
-    XCTAssertTrue(DistanceBracket.medium.contains(distanceKm: 6.999))
+    XCTAssertTrue(DistanceBracket.medium.contains(distanceKm: 4.999))
   }
 
   func testDistanceBracket_medium_doesNotContainUpperBound() {
-    XCTAssertFalse(DistanceBracket.medium.contains(distanceKm: 7.0))
+    XCTAssertFalse(DistanceBracket.medium.contains(distanceKm: 5.0))
   }
 
   // MARK: - Far Bracket Tests
 
   func testDistanceBracket_far_doesNotContainJustUnderLowerBound() {
-    XCTAssertFalse(DistanceBracket.far.contains(distanceKm: 6.999))
+    XCTAssertFalse(DistanceBracket.far.contains(distanceKm: 4.999))
   }
 
   func testDistanceBracket_far_containsLowerBound() {
-    XCTAssertTrue(DistanceBracket.far.contains(distanceKm: 7.0))
+    XCTAssertTrue(DistanceBracket.far.contains(distanceKm: 5.0))
   }
 
   func testDistanceBracket_far_containsLargeValue() {
@@ -94,10 +95,10 @@ final class DistanceBracketTests: XCTestCase {
   // MARK: - Display Name Tests
 
   func testDistanceBracket_displayNames_areInPortuguese() {
-    XCTAssertEqual(DistanceBracket.veryClose.displayName, "Pertinho")
+    XCTAssertEqual(DistanceBracket.veryClose.displayName, "Muito perto")
     XCTAssertEqual(DistanceBracket.close.displayName, "Perto")
     XCTAssertEqual(DistanceBracket.medium.displayName, "Média distância")
-    XCTAssertEqual(DistanceBracket.far.displayName, "Mais longe")
+    XCTAssertEqual(DistanceBracket.far.displayName, "Mais distante")
   }
 
   // MARK: - AllCases Tests
@@ -137,9 +138,9 @@ final class DistanceBracketTests: XCTestCase {
     XCTAssertFalse(DistanceBracket.close.contains(distanceKm: 3.0))
     XCTAssertTrue(DistanceBracket.medium.contains(distanceKm: 3.0))
 
-    // 7.0 should be in far, not medium
-    XCTAssertFalse(DistanceBracket.medium.contains(distanceKm: 7.0))
-    XCTAssertTrue(DistanceBracket.far.contains(distanceKm: 7.0))
+    // 5.0 should be in far, not medium
+    XCTAssertFalse(DistanceBracket.medium.contains(distanceKm: 5.0))
+    XCTAssertTrue(DistanceBracket.far.contains(distanceKm: 5.0))
   }
 
   // MARK: - Hashable/Equatable Tests

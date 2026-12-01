@@ -70,6 +70,7 @@ extension Restaurant {
 
 // MARK: - Tests
 
+@MainActor
 final class RestaurantRandomizerTests: XCTestCase {
 
   // MARK: - Basic Selection

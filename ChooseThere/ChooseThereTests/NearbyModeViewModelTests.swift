@@ -206,6 +206,8 @@ final class NearbyModeViewModelTests: XCTestCase {
 
     // Reset app settings before each test
     AppSettingsStorage.resetAll()
+    // A base local só é usada quando a cidade selecionada é São Paulo
+    AppSettingsStorage.selectedCityKey = "São Paulo|SP"
 
     mockLocationManager = MockLocationManager()
     mockRepository = MockRestaurantRepository()
@@ -391,6 +393,8 @@ final class NearbyModeViewModelTests: XCTestCase {
   }
 
   func testSearchAppleMapsWithNoResultsShowsNoResultsState() async {
+    // Fora de São Paulo não há recuo para a base local
+    AppSettingsStorage.selectedCityKey = nil
     viewModel.source = .appleMaps
     mockAppleMapsService.mockPlaces = []
     mockAppleMapsService.mockError = AppleMapsSearchError.noResults
@@ -401,6 +405,8 @@ final class NearbyModeViewModelTests: XCTestCase {
   }
 
   func testSearchAppleMapsWithNetworkErrorShowsErrorState() async {
+    // Fora de São Paulo não há recuo para a base local
+    AppSettingsStorage.selectedCityKey = nil
     viewModel.source = .appleMaps
     mockAppleMapsService.mockError = AppleMapsSearchError.networkError
 
@@ -799,7 +805,9 @@ final class NearbyModeViewModelTests: XCTestCase {
   }
 
   private func makeNearbyPlace(id: String) -> NearbyPlace {
-    NearbyPlace.create(
+    // `create` deriva o id do nome e das coordenadas; aqui o id é o informado
+    NearbyPlace(
+      id: id,
       name: "Place \(id)",
       address: "Address \(id)",
       latitude: -23.55,
@@ -811,6 +819,7 @@ final class NearbyModeViewModelTests: XCTestCase {
 
 // MARK: - NearbySearchState Tests
 
+@MainActor
 final class NearbySearchStateTests: XCTestCase {
   func testIsLoadingReturnsTrueOnlyForLoadingState() {
     XCTAssertTrue(NearbySearchState.loading.isLoading)

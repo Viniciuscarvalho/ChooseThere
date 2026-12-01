@@ -10,6 +10,7 @@ import Testing
 @testable import ChooseThere
 
 @Suite("NearbyRouletteService Tests")
+@MainActor
 struct NearbyRouletteServiceTests {
   
   // MARK: - Mock Dependencies
