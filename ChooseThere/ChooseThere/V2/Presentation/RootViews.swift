@@ -92,26 +92,10 @@ private struct LoadedRootView: View {
   private var sortear: some View {
     if let continuity {
       NavigationStack {
-        SortearView(services: services, router: router)
-          .navigationTitle("Sortear")
-          .navigationBarTitleDisplayMode(.inline)
-          // Not a toolbar item: the bar clamps its buttons to 36 pt, below the 44 pt target
-          // (BR25.5). A row under the bar keeps the real hit frame at Theme.target.
-          .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-              Spacer()
-              Button {
-                continuity.openSettings()
-              } label: {
-                Image(systemName: "gearshape")
-                  .frame(minWidth: Theme.target, minHeight: Theme.target)
-                  .contentShape(Rectangle())
-              }
-              .accessibilityLabel("Ajustes")
-              .accessibilityIdentifier("sortear.settings")
-            }
-            .padding(.horizontal, Theme.Space.margin)
-          }
+        SortearView(
+          services: services, router: router, onSettings: { continuity.openSettings() }
+        )
+        .toolbar(.hidden, for: .navigationBar)
           .navigationDestination(isPresented: settingsOpen(continuity)) {
             if let settings = continuity.settings {
               AppSettingsView(model: settings, continuity: continuity, services: services)

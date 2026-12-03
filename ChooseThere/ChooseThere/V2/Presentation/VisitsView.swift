@@ -45,17 +45,25 @@ struct VisitsView: View {
             filters
           }
           if let error = model.error {
-            Text(error)
-              .foregroundStyle(Theme.textPrimary)
-              .accessibilityIdentifier("visits.error")
+            if model.items.isEmpty {
+              StateCard(
+                prop: .crack, title: "O prato escorregou.", message: error,
+                messageID: "visits.error",
+                action: ("Tentar de novo", "visits.retry", { model.load() }))
+            } else {
+              Text(error)
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityIdentifier("visits.error")
+            }
           }
           if let pending = model.pending {
             pendingSection(pending)
           }
           if let message = model.emptyMessage {
-            Text(message)
-              .foregroundStyle(Theme.textSecondary)
-              .accessibilityIdentifier("visits.empty")
+            StateCard(
+              prop: model.items.isEmpty ? .stamp : .filters,
+              title: model.items.isEmpty ? "Diário em branco." : "Nada neste filtro.",
+              message: message, messageID: "visits.empty")
           }
           if model.offersShowAll {
             Button("Ver todas") { model.showAll() }
