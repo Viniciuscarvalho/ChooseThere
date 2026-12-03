@@ -26,14 +26,21 @@ struct WantToGoView: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: Theme.Space.l) {
           if let error = model.error {
-            Text(verbatim: error)
-              .foregroundStyle(Theme.textPrimary)
-              .accessibilityIdentifier("wantToGo.error")
+            if model.items.isEmpty {
+              StateCard(
+                prop: .crack, title: "O prato escorregou.", message: error,
+                messageID: "wantToGo.error",
+                action: ("Tentar de novo", "wantToGo.retry", { model.load() }))
+            } else {
+              Text(verbatim: error)
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityIdentifier("wantToGo.error")
+            }
           }
           if let message = model.emptyMessage {
-            Text(message)
-              .foregroundStyle(Theme.textSecondary)
-              .accessibilityIdentifier("wantToGo.empty")
+            StateCard(
+              prop: .pin, title: "Nada na fila ainda.", message: message,
+              messageID: "wantToGo.empty")
           } else if !model.items.isEmpty {
             Text(model.countLabel)
               .font(Theme.meta)

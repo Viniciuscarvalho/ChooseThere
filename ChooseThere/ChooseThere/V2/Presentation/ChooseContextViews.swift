@@ -115,30 +115,44 @@ struct EmptyStateView: View {
   @Environment(\.openURL) private var openURL
 
   var body: some View {
-    VStack(spacing: Theme.Space.s) {
-      Text(verbatim: state.message)
-        .font(Theme.meta)
-        .foregroundStyle(Theme.textSecondary)
-        .multilineTextAlignment(.center)
-        .accessibilityIdentifier("sortear.reason")
-      switch state.kind {
-      case .noLocation:
-        Button("Abrir os Ajustes") {
+    StateCard(
+      prop: prop, title: title, message: state.message, messageID: "sortear.reason",
+      action: action)
+  }
+
+  private var prop: PlateScene.Prop {
+    switch state.kind {
+    case .emptyList: .pin
+    case .zeroResults, .onlyWouldNotReturn: .filters
+    case .noLocation: .locate
+    case .offline: .offline
+    case .searchFailed: .crack
+    }
+  }
+
+  private var title: String {
+    switch state.kind {
+    case .emptyList: "Prato vazio."
+    case .zeroResults: "Nada bate."
+    case .onlyWouldNotReturn: "Só sobrou o que você descartou."
+    case .noLocation: "Cadê você?"
+    case .offline: "Sem sinal."
+    case .searchFailed: "O prato escorregou."
+    }
+  }
+
+  private var action: (title: String, id: String, run: () -> Void)? {
+    switch state.kind {
+    case .noLocation:
+      return (
+        "Abrir os Ajustes", "sortear.openSettings",
+        {
           if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         }
-        .buttonStyle(TextActionStyle())
-        .accessibilityIdentifier("sortear.openSettings")
-      case .searchFailed, .offline:
-        Button("Tentar de novo", action: retry)
-          .buttonStyle(TextActionStyle())
-          .accessibilityIdentifier("sortear.searchRetry")
-      case .emptyList:
-        Button("Adicionar um lugar", action: addPlace)
-          .buttonStyle(TextActionStyle())
-          .accessibilityIdentifier("sortear.addPlace")
-      case .zeroResults, .onlyWouldNotReturn:
-        EmptyView()
-      }
+      )
+    case .searchFailed, .offline: return ("Tentar de novo", "sortear.searchRetry", retry)
+    case .emptyList: return ("Adicionar um lugar", "sortear.addPlace", addPlace)
+    case .zeroResults, .onlyWouldNotReturn: return nil
     }
   }
 }

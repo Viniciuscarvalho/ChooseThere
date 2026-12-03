@@ -11,6 +11,7 @@ import UIKit
 struct SortearView: View {
   private let services: AppServices
   private let router: ReminderRouter
+  private let onSettings: (() -> Void)?
   @State private var model: SortearModel
   @State private var headerHeight: CGFloat = 0
   @State private var footerHeight: CGFloat = 0
@@ -19,9 +20,10 @@ struct SortearView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .largeTitle) private var lineHeight: CGFloat = 41
 
-  init(services: AppServices, router: ReminderRouter) {
+  init(services: AppServices, router: ReminderRouter, onSettings: (() -> Void)? = nil) {
     self.services = services
     self.router = router
+    self.onSettings = onSettings
     _model = State(
       initialValue: SortearModel(
         places: services.places, draw: services.draw, location: services.location,
@@ -55,6 +57,9 @@ struct SortearView: View {
       DuoFlowView(model: duo, services: services)
     }
     .safeAreaInset(edge: .bottom) { actionBar }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      Masthead(count: model.load == .ready ? model.candidates.count : nil, onSettings: onSettings)
+    }
     .background(Theme.background)
     .onChange(of: model.duo?.id) {
       if model.duo != nil {
@@ -140,25 +145,20 @@ struct SortearView: View {
       ProgressView("Carregando os lugares…")
         .frame(maxWidth: .infinity, minHeight: lineHeight * 3)
     case .failed:
-      VStack(alignment: .leading, spacing: Theme.Space.m) {
-        Text(model.error ?? "Não deu para carregar os lugares.")
-          .foregroundStyle(Theme.textPrimary)
-        Button("Tentar de novo") {
-          Task { await model.start() }
-        }
-        .buttonStyle(TextActionStyle())
-        .accessibilityIdentifier("sortear.retry")
-      }
+      StateCard(
+        prop: .crack, title: "O prato escorregou.",
+        message: model.error ?? "Não deu para carregar os lugares.",
+        action: ("Tentar de novo", "sortear.retry", { Task { await model.start() } }))
     case .ready:
       if let message = model.visitsError {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-          Text(message)
-            .foregroundStyle(Theme.textPrimary)
-            .accessibilityIdentifier("sortear.visitsError")
-          Button("Tentar de novo") { model.reloadVisits() }
-            .buttonStyle(TextActionStyle())
-            .accessibilityIdentifier("sortear.visitsRetry")
-        }
+        StateCard(
+          prop: .crack, title: "O prato escorregou.", message: message,
+          messageID: "sortear.visitsError",
+          action: ("Tentar de novo", "sortear.visitsRetry", { model.reloadVisits() }))
+      } else if let state = model.searchState ?? model.emptyState {
+        EmptyStateView(
+          state: state, retry: { Task { await model.retry() } },
+          addPlace: { addingPlace = true })
       } else if model.source == .nearby {
         Text(
           model.isSearching
@@ -186,11 +186,9 @@ struct SortearView: View {
 
   private var actionBar: some View {
     VStack(spacing: Theme.Space.s) {
-      if let state = model.searchState ?? model.emptyState {
-        EmptyStateView(
-          state: state, retry: { Task { await model.retry() } },
-          addPlace: { addingPlace = true })
-      } else if let message = model.load == .ready ? model.error : nil {
+      if model.searchState == nil, model.emptyState == nil,
+        let message = model.load == .ready ? model.error : nil
+      {
         Text(message)
           .font(Theme.meta)
           .foregroundStyle(Theme.textSecondary)
