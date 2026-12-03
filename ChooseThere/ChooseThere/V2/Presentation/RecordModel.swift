@@ -23,12 +23,17 @@ final class RecordModel {
   /// While a picked photo is being read and reduced, saving waits for it.
   private(set) var isLoadingPhoto = false
   private(set) var error: String?
+  /// Called once a visit is written, with the visit as saved: the one `register` returned
+  /// or the edited one. Not called when the write fails.
+  @ObservationIgnored var onSaved: (@MainActor (PlaceVisit) -> Void)?
 
   /// Reads the picked photo; `nil` when it has no data.
   typealias PhotoSource = @MainActor () async throws -> Data?
   typealias PhotoReduction = @Sendable (Data) async -> Data?
 
   let place: PlaceSnapshot
+  /// The saved visit being edited; `nil` when recording a new one.
+  @ObservationIgnored private let original: PlaceVisit?
   @ObservationIgnored private let openedAt: Date
   @ObservationIgnored private let visits: any VisitRecording
   @ObservationIgnored private let reduce: PhotoReduction
@@ -46,8 +51,31 @@ final class RecordModel {
       longitude: pending.longitude, address: pending.address, cuisine: pending.cuisine)
     self.visits = visits
     self.reduce = reduce
+    original = nil
     openedAt = Date()
     date = openedAt
+  }
+
+  /// - Parameter visit: with its photo, or saving would erase it.
+  init(
+    editing visit: PlaceVisit,
+    visits: any VisitRecording,
+    reduce: @escaping PhotoReduction = { await PhotoReducer.reduce($0) }
+  ) {
+    place = PlaceSnapshot(
+      restaurantId: visit.restaurantId, name: visit.restaurantName, latitude: visit.latitude,
+      longitude: visit.longitude, address: nil, cuisine: visit.cuisine)
+    self.visits = visits
+    self.reduce = reduce
+    original = visit
+    openedAt = visit.date
+    date = visit.date
+    rating = visit.rating
+    wouldReturn = visit.wouldReturn
+    matched = visit.matched
+    tags = visit.tags
+    comment = visit.comment ?? ""
+    photo = visit.photo
   }
 
   var canSave: Bool { (1...5).contains(rating) && !isLoadingPhoto }
@@ -61,8 +89,15 @@ final class RecordModel {
 
   /// Whether closing would lose something.
   var hasData: Bool {
-    rating > 0 || wouldReturn != nil || matched != nil || !tags.isEmpty || !comment.isEmpty
-      || photo != nil || isLoadingPhoto || date != openedAt
+    guard let original else {
+      return rating > 0 || wouldReturn != nil || matched != nil || !tags.isEmpty
+        || !comment.isEmpty || photo != nil || isLoadingPhoto || date != openedAt
+    }
+    // Editing: only what differs from what is saved can be lost.
+    return rating != original.rating || wouldReturn != original.wouldReturn
+      || matched != original.matched || tags != original.tags
+      || comment != (original.comment ?? "") || photo != original.photo || isLoadingPhoto
+      || date != original.date
   }
 
   /// Replaces any load in progress; only the latest one can attach its photo.
@@ -113,14 +148,32 @@ final class RecordModel {
   func save() -> Bool {
     guard canSave else { return false }
     let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-    let draft = VisitDraft(
-      place: place, date: date, rating: rating, wouldReturn: wouldReturn, matched: matched,
-      tags: tags, comment: trimmed.isEmpty ? nil : trimmed, photo: photo)
+    let comment = trimmed.isEmpty ? nil : trimmed
+    let saved: PlaceVisit
     do throws(DataStoreError) {
-      _ = try visits.register(draft)
+      if var edited = original {
+        edited.date = date
+        edited.rating = rating
+        edited.wouldReturn = wouldReturn
+        edited.matched = matched
+        edited.tags = tags
+        edited.comment = comment
+        edited.photo = photo
+        try visits.update(edited)
+        saved = edited
+      } else {
+        saved = try visits.register(
+          VisitDraft(
+            place: place, date: date, rating: rating, wouldReturn: wouldReturn, matched: matched,
+            tags: tags, comment: comment, photo: photo))
+      }
       error = nil
+      onSaved?(saved)
       return true
     } catch {
+      let operation = original == nil ? "register" : "edit"
+      AppLog.visits.error(
+        "\(operation, privacy: .public) failed: \(String(describing: error), privacy: .public)")
       self.error =
         "Não deu para salvar. O que você preencheu continua aqui. Toque em Salvar para tentar de novo."
       return false

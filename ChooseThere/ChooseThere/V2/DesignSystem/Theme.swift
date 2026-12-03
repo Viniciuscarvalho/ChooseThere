@@ -9,11 +9,11 @@ import SwiftUI
 import UIKit
 
 enum Theme {
-  static let background = color(light: 0xFFFFFF, dark: 0x0B0B0B)
-  static let textPrimary = color(light: 0x0B0B0B, dark: 0xF4F4F4)
-  static let textSecondary = color(light: 0x5C5C5C, dark: 0xA3A3A3)
-  static let accent = color(light: 0xC93400, dark: 0xFF6A33)
-  static let onAccent = color(light: 0xFFFFFF, dark: 0x0B0B0B)
+  static let background = color(ThemeTokens.background)
+  static let textPrimary = color(ThemeTokens.textPrimary)
+  static let textSecondary = color(ThemeTokens.textSecondary)
+  static let accent = color(ThemeTokens.accent)
+  static let onAccent = color(ThemeTokens.onAccent)
   static let separator = Color(.separator)
 
   enum Space {
@@ -29,14 +29,17 @@ enum Theme {
   /// Minimum touch target.
   static let target: CGFloat = 44
 
+  /// The one corner radius of the v2 (NFR6.1, NFR6.4).
+  static let radius: CGFloat = 12
+
   static let board = Font.largeTitle.weight(.heavy)
   static let action = Font.title3.bold()
   static let meta = Font.subheadline.weight(.semibold)
   /// About -1% on names.
   static let nameTracking: CGFloat = -0.34
 
-  private static func color(light: UInt32, dark: UInt32) -> Color {
-    Color(uiColor: dynamicColor(light: light, dark: dark))
+  private static func color(_ pair: HexPair) -> Color {
+    Color(uiColor: dynamicColor(light: pair.light, dark: pair.dark))
   }
 
   /// SwiftUI resolves colors on its render thread, so the provider must not belong to the
@@ -81,7 +84,9 @@ struct CapsuleActionStyle: ButtonStyle {
         .contentShape(Capsule())
         .opacity(isEnabled ? 1 : 0.4)
         .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-        .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+        .animation(
+          DrawAnimation.quick(reduceMotion: reduceMotion, duration: 0.1),
+          value: configuration.isPressed)
     }
   }
 }

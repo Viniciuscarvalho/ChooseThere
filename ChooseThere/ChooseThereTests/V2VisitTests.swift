@@ -115,6 +115,29 @@ final class V2VisitTests: XCTestCase {
     XCTAssertNil(try visits.pendingBora())
   }
 
+  /// BR19.3: a visited place leaves "Quero ir" and stays on the list, in the same write.
+  func testRegisterTakesThePlaceOutOfQueroIrAndKeepsItOnTheList() throws {
+    let places = PlacesService(store: store, settings: FakeSettings())
+    try places.setWantToGo(id: "a", true)
+    let visits = makeService()
+
+    _ = try visits.register(draft("a", rating: 4))
+
+    let all = try places.all()
+    XCTAssertEqual(all.first { $0.id == "a" }?.wantToGo, false)
+    XCTAssertEqual(all.count, 2, "the place stays")
+  }
+
+  func testRegisteringAPlaceThatWasNotMarkedChangesNothingElse() throws {
+    let places = PlacesService(store: store, settings: FakeSettings())
+    try places.setWantToGo(id: "b", true)
+    let visits = makeService()
+
+    _ = try visits.register(draft("a", rating: 4))
+
+    XCTAssertEqual(try places.all().first { $0.id == "b" }?.wantToGo, true)
+  }
+
   func testRegisteringAnotherPlaceKeepsThePending() throws {
     let visits = makeService()
     try visits.setPendingBora(snapshot("a"))
@@ -194,6 +217,8 @@ final class V2VisitTests: XCTestCase {
 @MainActor
 final class FakeMaps: MapsOpening {
   var opens: Bool
+  /// Runs as Maps opens, to check what happened before.
+  var onOpen: (() -> Void)?
   private(set) var opened: [PlaceSnapshot] = []
 
   init(opens: Bool) {
@@ -201,6 +226,7 @@ final class FakeMaps: MapsOpening {
   }
 
   func open(_ place: PlaceSnapshot) async -> Bool {
+    onOpen?()
     opened.append(place)
     return opens
   }

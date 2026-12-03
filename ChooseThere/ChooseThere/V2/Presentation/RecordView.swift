@@ -15,8 +15,22 @@ struct RecordView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-  init(pending: PendingBora, visits: any VisitRecording) {
-    _model = State(initialValue: RecordModel(pending: pending, visits: visits))
+  init(
+    pending: PendingBora, visits: any VisitRecording,
+    onSaved: (@MainActor (PlaceVisit) -> Void)? = nil
+  ) {
+    let model = RecordModel(pending: pending, visits: visits)
+    model.onSaved = onSaved
+    _model = State(initialValue: model)
+  }
+
+  init(
+    editing visit: PlaceVisit, visits: any VisitRecording,
+    onSaved: (@MainActor (PlaceVisit) -> Void)? = nil
+  ) {
+    let model = RecordModel(editing: visit, visits: visits)
+    model.onSaved = onSaved
+    _model = State(initialValue: model)
   }
 
   var body: some View {
@@ -146,6 +160,7 @@ struct RecordView: View {
           .font(Theme.meta)
           .foregroundStyle(Theme.textSecondary)
           .multilineTextAlignment(.center)
+          .announcing(model.error)
           .accessibilityIdentifier("record.message")
       }
       Button("Salvar") {
@@ -199,14 +214,5 @@ struct RecordView: View {
     .accessibilityIdentifier("record.\(id)")
   }
 
-  private func label(_ tag: VisitTag) -> String {
-    switch tag {
-    case .bomCustoBeneficio: "Bom custo-benefício"
-    case .ambienteAgradavel: "Ambiente agradável"
-    case .atendimentoExcelente: "Atendimento excelente"
-    case .comidaIncrivel: "Comida incrível"
-    case .demorou: "Demorou"
-    case .decepcionante: "Decepcionante"
-    }
-  }
+  private func label(_ tag: VisitTag) -> String { tag.title }
 }

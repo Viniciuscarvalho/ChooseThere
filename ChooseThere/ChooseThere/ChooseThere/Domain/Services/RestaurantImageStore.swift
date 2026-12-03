@@ -69,7 +69,7 @@ actor RestaurantImageStore {
   /// Stable filename for a restaurant's cached photo. The extension is cosmetic —
   /// `UIImage(data:)` sniffs the real format from the bytes regardless — but callers
   /// (`LookAroundSnapshotService`) write JPEG data, so `.jpg` matches what's on disk.
-  private static func filename(forRestaurantId restaurantId: String) -> String {
+  static func filename(forRestaurantId restaurantId: String) -> String {
     let safeId = restaurantId.replacingOccurrences(of: "/", with: "_")
     return "\(safeId).jpg"
   }

@@ -19,17 +19,27 @@ nonisolated enum VisitRules {
   /// Rating from 1 to 5, a day that is not in the future and a saved place (BR5.1, BR5.2).
   static func isValid(_ draft: VisitDraft, now: Date, calendar: Calendar) -> Bool {
     draft.place.restaurantId != nil
-      && (1...5).contains(draft.rating)
-      && calendar.startOfDay(for: draft.date) <= calendar.startOfDay(for: now)
+      && isValid(rating: draft.rating, date: draft.date, now: now, calendar: calendar)
+  }
+
+  /// The part of the rule an edit can break: the rating and the day.
+  static func isValid(rating: Int, date: Date, now: Date, calendar: Calendar) -> Bool {
+    (1...5).contains(rating)
+      && calendar.startOfDay(for: date) <= calendar.startOfDay(for: now)
   }
 
   /// Newest day first; within a day, the newest record first (BR3.5).
   static func latestFirst(_ visits: [PlaceVisit], calendar: Calendar) -> [PlaceVisit] {
-    visits.sorted {
-      let first = calendar.startOfDay(for: $0.date)
-      let second = calendar.startOfDay(for: $1.date)
-      return first == second ? $0.recordedAt > $1.recordedAt : first > second
+    // The day is computed once per visit: asking the calendar inside the comparison
+    // costs much more with a long history.
+    let dated: [(day: Date, visit: PlaceVisit)] = visits.map {
+      (calendar.startOfDay(for: $0.date), $0)
     }
+    let sorted = dated.sorted { first, second in
+      guard first.day == second.day else { return first.day > second.day }
+      return first.visit.recordedAt > second.visit.recordedAt
+    }
+    return sorted.map(\.visit)
   }
 
   /// Same saved id; without an id on either side, the "same place" rule (BR1.4).
@@ -58,10 +68,14 @@ nonisolated enum BoraOutcome: Equatable, Sendable {
 
 @MainActor
 enum BoraFlow {
-  /// The pending "Bora" is written only after Maps opened (BR4.1).
-  static func run(_ place: PlaceSnapshot, maps: any MapsOpening, draw: any DrawServing) async
-    -> BoraOutcome
-  {
+  /// The notification permission is settled first, while the app is still in front
+  /// (BR9.1); any answer goes on. The pending "Bora" is written only after Maps opened
+  /// (BR4.1).
+  static func run(
+    _ place: PlaceSnapshot, maps: any MapsOpening, draw: any DrawServing,
+    reminder: (any ReminderScheduling)? = nil
+  ) async -> BoraOutcome {
+    await reminder?.requestPermissionIfUndetermined()
     guard await maps.open(place) else { return .mapsFailed }
     do {
       try draw.confirmBora(place)

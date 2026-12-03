@@ -10,28 +10,29 @@ import UIKit
 
 struct SortearView: View {
   private let services: AppServices
+  private let router: ReminderRouter
   @State private var model: SortearModel
   @State private var headerHeight: CGFloat = 0
   @State private var footerHeight: CGFloat = 0
+  @State private var addingPlace = false
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .largeTitle) private var lineHeight: CGFloat = 41
 
-  init(services: AppServices) {
+  init(services: AppServices, router: ReminderRouter) {
     self.services = services
+    self.router = router
     _model = State(
       initialValue: SortearModel(
         places: services.places, draw: services.draw, location: services.location,
-        settings: services.settings))
+        settings: services.settings, visits: services.visits))
   }
 
   var body: some View {
     GeometryReader { proxy in
       ScrollView {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-          Text("Minha lista · \(distanceLabel) · Normal")
-            .font(Theme.meta)
-            .foregroundStyle(Theme.textSecondary)
+          ContextMenus(model: model)
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
           content(in: proxy.size)
           VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -48,38 +49,88 @@ struct SortearView: View {
         .padding(Theme.Space.margin)
       }
     }
+    // Two people choosing together, above the tabs like the draw (BR23.1). On the inner
+    // view, so it never shares a view with the cover of the round.
+    .fullScreenCover(item: duo, onDismiss: roundClosed) { duo in
+      DuoFlowView(model: duo, services: services)
+    }
     .safeAreaInset(edge: .bottom) { actionBar }
     .background(Theme.background)
-    .task { await model.start() }
+    .onChange(of: model.duo?.id) {
+      if model.duo != nil {
+        router.isRoundOpen = true
+        services.review?.cancelPending()
+      }
+    }
+    .task {
+      await model.start()
+      #if DEBUG
+        TimeSignpost.end("abrir")
+      #endif
+    }
+    // Places added, edited or removed on the other tabs count here at once.
+    .onAppear {
+      model.refreshPlaces()
+      if model.load == .ready { model.reloadVisits() }
+    }
+    .sheet(isPresented: $addingPlace, onDismiss: { model.refreshPlaces() }) {
+      PlaceEditorView(services: services, editing: nil, router: router) { _ in
+        addingPlace = false
+      }
+    }
+    #if DEBUG
+      .onChange(of: model.canDraw, initial: true) {
+        if model.canDraw { TimeMarks.drawEnabled() }
+      }
+    #endif
     .onChange(of: model.load) {
-      if model.load == .ready { LaunchSignpost.end() }
+      if model.load == .ready {
+        LaunchSignpost.end()
+        services.backup?.afterReady()
+      }
     }
     .onChange(of: scenePhase) { old, new in
       if old == .background || new == .active {
         Task { await model.refreshLocation() }
       }
+      if new == .active, model.load == .ready {
+        model.reloadVisits()
+      }
+    }
+    .onChange(of: model.round?.id) {
+      if model.round != nil {
+        router.isRoundOpen = true
+        services.review?.cancelPending()
+      }
+    }
+    // A tapped reminder ends the round before going to the record (BR9.4).
+    .onChange(of: router.destination, initial: true) {
+      if router.destination != nil {
+        model.finishRound()
+        services.review?.cancelPending()
+      }
     }
     .onChange(of: services.location.authorization) {
       Task { await model.refreshLocation() }
     }
-    .fullScreenCover(item: round) { round in
+    .fullScreenCover(item: round, onDismiss: roundClosed) { round in
       DrawFlowView(
         round: round, order: model.candidates.map(\.id), services: services,
         onClose: model.finishRound)
     }
   }
 
-  private var round: Binding<DrawRound?> {
-    Binding(get: { model.round }, set: { if $0 == nil { model.finishRound() } })
+  private func roundClosed() {
+    router.isRoundOpen = false
+    model.reloadVisits()
   }
 
-  private var distanceLabel: String {
-    switch model.distance {
-    case .km1: "até 1 km"
-    case .km3: "até 3 km"
-    case .km10: "até 10 km"
-    case .any: "qualquer distância"
-    }
+  private var duo: Binding<DuoModel?> {
+    Binding(get: { model.duo }, set: { if $0 == nil { model.finishRound() } })
+  }
+
+  private var round: Binding<DrawRound?> {
+    Binding(get: { model.round }, set: { if $0 == nil { model.finishRound() } })
   }
 
   @ViewBuilder
@@ -99,9 +150,30 @@ struct SortearView: View {
         .accessibilityIdentifier("sortear.retry")
       }
     case .ready:
-      CandidateBoard(
-        candidates: model.candidates, lines: boardLines(in: size.height),
-        width: size.width - 2 * Theme.Space.margin)
+      if let message = model.visitsError {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+          Text(message)
+            .foregroundStyle(Theme.textPrimary)
+            .accessibilityIdentifier("sortear.visitsError")
+          Button("Tentar de novo") { model.reloadVisits() }
+            .buttonStyle(TextActionStyle())
+            .accessibilityIdentifier("sortear.visitsRetry")
+        }
+      } else if model.source == .nearby {
+        Text(
+          model.isSearching
+            ? "Buscando lugares perto de você…"
+            : "Vamos buscar restaurantes no Apple Maps perto de você."
+        )
+        .font(Theme.board)
+        .foregroundStyle(Theme.textPrimary)
+        .frame(maxWidth: .infinity, minHeight: lineHeight * 3, alignment: .leading)
+        .accessibilityIdentifier("sortear.nearbyHint")
+      } else {
+        CandidateBoard(
+          candidates: model.candidates, countLabel: model.countLabel,
+          lines: boardLines(in: size.height), width: size.width - 2 * Theme.Space.margin)
+      }
     }
   }
 
@@ -114,19 +186,27 @@ struct SortearView: View {
 
   private var actionBar: some View {
     VStack(spacing: Theme.Space.s) {
-      if let message = model.emptyReason ?? (model.load == .ready ? model.error : nil) {
+      if let state = model.searchState ?? model.emptyState {
+        EmptyStateView(
+          state: state, retry: { Task { await model.retry() } },
+          addPlace: { addingPlace = true })
+      } else if let message = model.load == .ready ? model.error : nil {
         Text(message)
           .font(Theme.meta)
           .foregroundStyle(Theme.textSecondary)
           .multilineTextAlignment(.center)
           .accessibilityIdentifier("sortear.reason")
       }
-      Button("Sortear") {
-        Task { await model.draw() }
+      Button(model.isSearching ? "Buscando…" : model.drawTitle) {
+        if model.isDuo {
+          model.startDuo()
+        } else {
+          Task { await model.draw() }
+        }
       }
       .buttonStyle(CapsuleActionStyle())
       .disabled(!model.canDraw)
-      .accessibilityIdentifier("sortear.draw")
+      .accessibilityIdentifier(model.isDuo ? "sortear.startDuo" : "sortear.draw")
     }
     .padding(.horizontal, Theme.Space.margin)
     .padding(.vertical, Theme.Space.m)
@@ -137,9 +217,11 @@ struct SortearView: View {
 /// Real candidate names; not tappable.
 struct CandidateBoard: View {
   let candidates: [SavedPlace]
+  let countLabel: String
   let lines: Int
   let width: CGFloat
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     let shown = BoardLayout.visible(candidates, lines: lines, linesFor: linesNeeded)
@@ -152,7 +234,10 @@ struct CandidateBoard: View {
           .font(Theme.board)
           .tracking(Theme.nameTracking)
           .foregroundStyle(Theme.textPrimary)
-          .lineLimit(2)
+          .lineLimit(
+            AccessibilityRules.lineLimit(
+              normal: 2, accessibility: dynamicTypeSize.isAccessibilitySize)
+          )
           .transition(.opacity)
       }
     }
@@ -160,15 +245,12 @@ struct CandidateBoard: View {
     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: shown.map(\.id))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(countLabel)
+    .announcing(countLabel, announcesFirst: false)
     .accessibilityIdentifier("sortear.board")
     .accessibilityAction(named: "Ouvir os lugares") {
       AccessibilityNotification.Announcement(candidates.map(\.name).joined(separator: ", "))
         .post()
     }
-  }
-
-  private var countLabel: String {
-    candidates.count == 1 ? "1 lugar na disputa" : "\(candidates.count) lugares na disputa"
   }
 
   private func linesNeeded(_ place: SavedPlace) -> Int {
@@ -178,10 +260,28 @@ struct CandidateBoard: View {
   }
 }
 
+/// What the craving words need from the model behind them.
+@MainActor
+protocol CravingMarking: AnyObject {
+  var visibleCravings: [Cuisine] { get }
+  var cravingStates: [Cuisine: CravingState] { get }
+  var showsMore: Bool { get set }
+  func state(of cuisine: Cuisine) -> CravingState
+  func toggle(_ cuisine: Cuisine)
+}
+
+extension SortearModel: CravingMarking {
+  var cravingStates: [Cuisine: CravingState] { marks }
+}
+
+extension DuoModel: CravingMarking {}
+
 /// Cravings as words: a tap goes neutral, included, avoided. Marked with a sign and a
 /// stroke, never by color alone (BR2.3).
 struct CravingWords: View {
-  let model: SortearModel
+  let model: any CravingMarking
+  /// Where the identifiers start: the choosing screen and the two-person turns share this.
+  var idPrefix = "sortear"
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
@@ -196,10 +296,10 @@ struct CravingWords: View {
       if !model.showsMore {
         Button("Mais") { model.showsMore = true }
           .buttonStyle(TextActionStyle())
-          .accessibilityIdentifier("sortear.more")
+          .accessibilityIdentifier("\(idPrefix).more")
       }
     }
-    .sensoryFeedback(.impact(weight: .light), trigger: model.marks)
+    .sensoryFeedback(.impact(weight: .light), trigger: model.cravingStates)
   }
 
   private func word(_ cuisine: Cuisine, state: CravingState) -> some View {
@@ -222,7 +322,7 @@ struct CravingWords: View {
     .accessibilityLabel(cuisine.displayName)
     .accessibilityValue(spoken(state))
     .accessibilityHint("toque para mudar")
-    .accessibilityIdentifier("sortear.craving.\(cuisine.rawValue)")
+    .accessibilityIdentifier("\(idPrefix).craving.\(cuisine.rawValue)")
   }
 
   private func sign(_ state: CravingState) -> String {

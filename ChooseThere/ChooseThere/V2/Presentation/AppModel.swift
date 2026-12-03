@@ -10,11 +10,28 @@ import Observation
 /// The service boundaries the screens talk to (contracts C1 to C3).
 struct AppServices {
   var places: any PlacesProviding
+  var editing: any PlacesEditing
+  var resolver: any PlaceResolving
+  var images: any ImageProviding
   var draw: any DrawServing
   var visits: any VisitRecording
   var location: any LocationProviding
   var maps: any MapsOpening
   var settings: any SettingsStoring
+  var reminder: (any ReminderScheduling)? = nil
+  var backup: BackupServices? = nil
+  /// The review request after a high rating (US6.4); `nil` where it is not wanted.
+  var review: ReviewPromptCoordinator? = nil
+}
+
+/// What the Settings and the first opening need beyond the services above.
+struct BackupServices {
+  var exporter: any BackupExportProducing
+  var loader: any BackupLoading
+  var importer: any BackupImportExecuting
+  var hasV1Data: () -> Bool
+  /// Once per launch, after "Sortear" is ready: cleanups that must not delay it (NFR9.48).
+  var afterReady: () -> Void = {}
 }
 
 @MainActor

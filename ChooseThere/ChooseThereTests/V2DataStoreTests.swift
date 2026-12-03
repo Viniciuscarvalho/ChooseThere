@@ -5,6 +5,8 @@
 //  Records, the v2 folder and all-or-nothing transactions (BR1.3, BR4.1, NFR1.3, NFR1.9, NFR5.3).
 //
 
+import class SwiftData.ModelContext
+import struct SwiftData.FetchDescriptor
 import XCTest
 
 @testable import ChooseThere
@@ -187,6 +189,29 @@ final class V2DataStoreTests: XCTestCase {
     XCTAssertEqual(reported, attempted.count, "every failure is reported")
   }
 
+  // MARK: - Import support (u6)
+
+  /// The three records are made away from the main actor by the import writer: this does
+  /// not compile if any of them belongs to it (decision (a)).
+  func testTheRecordsAreMadeOutsideTheMainActor() async {
+    let made = await Task.detached { () -> (String, String, String) in
+      let place = PlaceRecord(SavedPlace(id: "a", name: "A", cuisine: .bar))
+      let visit = VisitRecord(BackupFixtures.visit("v").value)
+      let pending = PendingBoraRecord(
+        PendingBora(id: "p", restaurantName: "P", cuisine: .bar, createdAt: .now))
+      return (place.value.id, visit.value(includingPhoto: false).id, pending.value.id)
+    }.value
+    XCTAssertEqual(made.0 + made.1 + made.2, "avp")
+  }
+
+  func testTheContainerIsReadFromOutsideTheMainActor() async throws {
+    let container = try DataStore(applicationSupport: root).container
+    let count = await Task.detached {
+      (try? ModelContext(container).fetchCount(FetchDescriptor<PlaceRecord>())) ?? -1
+    }.value
+    XCTAssertEqual(count, 0)
+  }
+
   func testUnopenableFileReportsOpenFailed() throws {
     // A plain file where the v2 folder should be makes the store impossible to create.
     try Data().write(to: root.appendingPathComponent("EscolheAiV2"))
@@ -194,5 +219,46 @@ final class V2DataStoreTests: XCTestCase {
     XCTAssertThrowsError(try DataStore(applicationSupport: root)) {
       XCTAssertEqual($0 as? DataStoreError, .openFailed)
     }
+  }
+
+  // MARK: - Counting rated visits (u7)
+
+  private func ratedVisit(_ id: String, rating: Int, photo: Data? = nil) -> PlaceVisit {
+    PlaceVisit(
+      id: id, restaurantId: "a", restaurantName: "A", cuisine: .bar, date: .now,
+      recordedAt: .now, rating: rating, photo: photo)
+  }
+
+  func testCountVisitsIsZeroWithNoVisits() throws {
+    let store = try DataStore(applicationSupport: root)
+    XCTAssertEqual(try store.read { try $0.countVisits(minRating: 4) }, 0)
+  }
+
+  func testCountVisitsCountsFromTheBoundary() throws {
+    let store = try DataStore(applicationSupport: root)
+    try store.transaction { context in
+      try context.insert(ratedVisit("three", rating: 3))
+      try context.insert(ratedVisit("four", rating: 4))
+      try context.insert(ratedVisit("five", rating: 5))
+    }
+    XCTAssertEqual(try store.read { try $0.countVisits(minRating: 4) }, 2)
+    XCTAssertEqual(try store.read { try $0.countVisits(minRating: 3) }, 3)
+    XCTAssertEqual(try store.read { try $0.countVisits(minRating: 5) }, 1)
+  }
+
+  func testCountVisitsOfOneThreeIsZeroAndOfOneFourIsOne() throws {
+    let store = try DataStore(applicationSupport: root)
+    try store.transaction { try $0.insert(ratedVisit("three", rating: 3)) }
+    XCTAssertEqual(try store.read { try $0.countVisits(minRating: 4) }, 0)
+    try store.transaction { try $0.insert(ratedVisit("four", rating: 4)) }
+    XCTAssertEqual(try store.read { try $0.countVisits(minRating: 4) }, 1)
+  }
+
+  func testCountVisitsDoesNotNeedThePhotos() throws {
+    let store = try DataStore(applicationSupport: root)
+    try store.transaction {
+      try $0.insert(ratedVisit("big", rating: 5, photo: Data(repeating: 1, count: 300_000)))
+    }
+    XCTAssertEqual(try store.read { try $0.countVisits(minRating: 4) }, 1)
   }
 }

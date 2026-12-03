@@ -61,16 +61,16 @@ final class V2DrawTests: XCTestCase {
     XCTAssertEqual(DrawFilters(marks: [.bar: .included], distance: .km3).includedCuisines, [.bar])
   }
 
-  func testTheReasonForNoCandidatesNamesWhatEmptiedTheList() {
+  func testTheEmptyListNamesWhatToLoosen() {
     let far = place("far", .bar, at: Coordinate(latitude: -23.6200, longitude: -46.7000))
 
     XCTAssertEqual(
-      DrawRules.emptyReason(places: [far], filters: DrawFilters(distance: .km3), position: here),
-      "Nenhum lugar a até 3 km daqui")
-    XCTAssertEqual(
-      DrawRules.emptyReason(
+      DrawRules.loosen(places: [far], filters: DrawFilters(distance: .km3), position: here),
+      LoosenSuggestion(filter: .distance, freed: 1))
+    XCTAssertNil(
+      DrawRules.loosen(
         places: [far], filters: DrawFilters(distance: .km3, excludedCuisines: [.bar]), position: here),
-      "Nenhum lugar bate. Tire uma vontade evitada ou inclua outra")
+      "the place stays hidden by the avoided cuisine too")
   }
 
   // MARK: - Draw
@@ -191,7 +191,140 @@ final class V2DrawTests: XCTestCase {
     XCTAssertEqual(visits.boraPlaces.map(\.restaurantId), ["near"])
   }
 
+  // MARK: - Draw with the visits
+
+  func testAHeavierPlaceIsDrawnMoreOftenAndTheSeedStillDecides() {
+    let places = [place("light", .bar), place("heavy", .bar)]
+    func draws(seed: UInt64) -> [String?] {
+      var generator = SeededRandomNumberGenerator(seed: seed)
+      return (0..<1_000).map { _ in
+        DrawRules.pick(from: places, weight: { $0.id == "heavy" ? 3 : 1 }, using: &generator)?.id
+      }
+    }
+
+    let first = draws(seed: 7)
+
+    XCTAssertEqual(first, draws(seed: 7))
+    // Three out of four, with room for the generator.
+    XCTAssertEqual(Double(first.filter { $0 == "heavy" }.count), 750, accuracy: 60)
+  }
+
+  func testCountAndRoundDiscountWouldNotReturnAndRecents() async throws {
+    let visits = FakeVisits()
+    visits.recorded = [
+      visit("b", daysAgo: 2, wouldReturn: .no), visit("c", daysAgo: 1),
+    ]
+    let service = service(
+      [place("a", .bar), place("b", .bar), place("c", .bar)], visits: visits, repeatLimit: 1)
+
+    let count = try await service.count(DrawFilters())
+    let round = try await service.startRound(DrawFilters())
+
+    XCTAssertEqual(count, DrawCount(value: 1, includesRecents: false))
+    XCTAssertEqual(round.candidates.map(\.id), ["a"])
+    XCTAssertFalse(round.recentsReleased)
+  }
+
+  func testReleasedRecentsAreSaidByTheCountAndTheRound() async throws {
+    let visits = FakeVisits()
+    visits.recorded = [visit("a", daysAgo: 1, rating: 4)]
+    let service = service([place("a", .bar)], visits: visits, repeatLimit: 10)
+
+    let count = try await service.count(DrawFilters())
+    let round = try await service.startRound(DrawFilters())
+
+    XCTAssertEqual(count, DrawCount(value: 1, includesRecents: true))
+    XCTAssertTrue(round.recentsReleased)
+    XCTAssertEqual(round.reason, "Você deu nota alta da última vez")
+  }
+
+  func testOnlyWouldNotReturnLeftIsItsOwnError() async throws {
+    let visits = FakeVisits()
+    visits.recorded = [visit("a", daysAgo: 1, wouldReturn: .no)]
+    let service = service([place("a", .bar)], visits: visits)
+
+    let count = try await service.count(DrawFilters())
+    var thrown: DrawError?
+    do {
+      _ = try await service.startRound(DrawFilters())
+    } catch {
+      thrown = error
+    }
+
+    XCTAssertEqual(count, DrawCount(value: 0, includesRecents: false))
+    XCTAssertEqual(thrown, .onlyWouldNotReturn)
+  }
+
+  /// NFR2.8: a round reads the visits once, however many places there are.
+  func testARoundReadsTheVisitsOnceAndAReadFailureStopsIt() async throws {
+    let visits = FakeVisits()
+    let service = service((0..<5).map { place("\($0)", .bar) }, visits: visits)
+
+    _ = try await service.startRound(DrawFilters())
+    XCTAssertEqual(visits.reads, 1)
+
+    visits.error = .readFailed
+    var thrown: [DrawError] = []
+    do { _ = try await service.count(DrawFilters()) } catch { thrown.append(error) }
+    do { _ = try await service.startRound(DrawFilters()) } catch { thrown.append(error) }
+    XCTAssertEqual(thrown, [.data(.readFailed), .data(.readFailed)])
+  }
+
+  /// NFR8.1: with the repeat limit off, so only the rule under test can exclude.
+  func testAPlaceMarkedWouldNotReturnNeverComesOutIn100Draws() async throws {
+    let visits = FakeVisits()
+    visits.recorded = [visit("no", daysAgo: 1, rating: 5, wouldReturn: .no)]
+    let service = service(
+      [place("no", .bar), place("a", .bar), place("b", .italiana)], visits: visits)
+
+    var winners: Set<String> = []
+    for _ in 0..<100 {
+      winners.insert(try await service.startRound(DrawFilters()).current.id)
+    }
+
+    XCTAssertEqual(winners, ["a", "b"])
+  }
+
+  /// NFR8.2: with the repeat limit off, so both places stay in every draw.
+  func testRatingFiveComesOutMoreThanRatingThreeIn1000Draws() async throws {
+    let visits = FakeVisits()
+    visits.recorded = [
+      visit("five", daysAgo: 2, rating: 5, cuisine: .japonesa),
+      visit("three", daysAgo: 1, rating: 3, cuisine: .bar),
+    ]
+    let service = service(
+      [place("five", .japonesa), place("three", .bar)], visits: visits)
+
+    var five = 0
+    for _ in 0..<1_000 where try await service.startRound(DrawFilters()).current.id == "five" {
+      five += 1
+    }
+
+    XCTAssertGreaterThan(five, 1_000 - five)
+  }
+
   // MARK: - Fixtures
+
+  /// A fixed seed, and the repeat limit off unless the test is about it.
+  private func service(
+    _ places: [SavedPlace], visits: FakeVisits, repeatLimit: Int = 0
+  ) -> DrawService {
+    let settings = FakeSettings()
+    settings.current.repeatLimit = repeatLimit
+    return DrawService(
+      places: FakePlaces(places), visits: visits, location: FakeLocation(), settings: settings,
+      random: SeededRandomNumberGenerator(seed: 11))
+  }
+
+  private func visit(
+    _ placeId: String, daysAgo: Int, rating: Int = 3, wouldReturn: WouldReturn? = nil,
+    cuisine: Cuisine = .bar
+  ) -> PlaceVisit {
+    let date = Date.now - Double(daysAgo) * 86_400
+    return PlaceVisit(
+      id: "v-\(placeId)-\(daysAgo)", restaurantId: placeId, restaurantName: placeId,
+      cuisine: cuisine, date: date, recordedAt: date, rating: rating, wouldReturn: wouldReturn)
+  }
 
   private func place(
     _ id: String, _ cuisine: Cuisine, at coordinate: Coordinate? = nil, archived: Bool = false
@@ -227,7 +360,36 @@ final class FakePlaces: PlacesProviding {
   }
 
   func save(_ place: SavedPlace) throws(DataStoreError) {
+    if let writeError { throw writeError }
+    if let index = places.firstIndex(where: { $0.id == place.id }) {
+      places[index] = place
+    } else {
+      places.append(place)
+    }
+  }
+
+  /// Set to make the edits of a place fail (remove, "Quero ir").
+  var writeError: DataStoreError?
+  private(set) var removedIds: [String] = []
+  fileprivate(set) var markedResults: [PlaceSnapshot] = []
+  /// Set to make "Salvar" fail.
+  var saveError: DataStoreError?
+  private(set) var savedResults: [PlaceSnapshot] = []
+
+  func saveResult(_ result: PlaceSnapshot) throws(DataStoreError) -> SavedPlace {
+    if let saveError { throw saveError }
+    savedResults.append(result)
+    if let same = places.first(where: {
+      $0.id == result.restaurantId || PlaceMatching.isSamePlace($0.snapshot, result)
+    }) {
+      return same
+    }
+    let place = SavedPlace(
+      id: result.restaurantId ?? "maps-\(places.count)", name: result.name,
+      cuisine: result.cuisine, address: result.address, latitude: result.latitude,
+      longitude: result.longitude, origin: .nearby)
     places.append(place)
+    return place
   }
 
   func loadCatalogIfNeeded() async throws(DataStoreError) {
@@ -236,13 +398,49 @@ final class FakePlaces: PlacesProviding {
   }
 }
 
+extension FakePlaces: PlacesEditing {
+  func remove(id: String) throws(DataStoreError) {
+    if let writeError { throw writeError }
+    removedIds.append(id)
+    places.removeAll { $0.id == id }
+  }
+
+  func setWantToGo(id: String, _ value: Bool) throws(DataStoreError) {
+    if let writeError { throw writeError }
+    guard let index = places.firstIndex(where: { $0.id == id }) else { throw .writeFailed }
+    places[index].wantToGo = value
+  }
+
+  func markWantToGo(_ place: PlaceSnapshot) throws(DataStoreError) -> SavedPlace {
+    if let writeError { throw writeError }
+    markedResults.append(place)
+    if let index = places.firstIndex(where: {
+      $0.id == place.restaurantId || PlaceMatching.isSamePlace($0.snapshot, place)
+    }) {
+      places[index].wantToGo = true
+      return places[index]
+    }
+    let saved = SavedPlace(
+      id: place.restaurantId ?? "maps-\(places.count)", name: place.name, cuisine: place.cuisine,
+      address: place.address, latitude: place.latitude, longitude: place.longitude,
+      wantToGo: true, origin: .nearby)
+    places.append(saved)
+    return saved
+  }
+}
+
 @MainActor
 final class FakeVisits: VisitRecording {
   var recorded: [PlaceVisit] = []
   var pending: PendingBora?
   var error: DataStoreError?
+  /// Fails only the writes, so a screen can load and then fail to save.
+  var writeError: DataStoreError?
   private(set) var boraPlaces: [PlaceSnapshot] = []
   private(set) var drafts: [VisitDraft] = []
+  private(set) var updates: [PlaceVisit] = []
+  /// How many times the whole list was read.
+  private(set) var reads = 0
 
   func register(_ draft: VisitDraft) throws(DataStoreError) -> PlaceVisit {
     if let error { throw error }
@@ -272,8 +470,36 @@ final class FakeVisits: VisitRecording {
   }
 
   func visits() throws(DataStoreError) -> [PlaceVisit] {
+    reads += 1
     if let error { throw error }
-    return recorded
+    // As the real list: without photos.
+    return recorded.map {
+      var visit = $0
+      visit.photo = nil
+      return visit
+    }
+  }
+
+  func visit(id: String) throws(DataStoreError) -> PlaceVisit? {
+    if let error { throw error }
+    return recorded.first { $0.id == id }
+  }
+
+  func visits(forRestaurant id: String) throws(DataStoreError) -> [PlaceVisit] {
+    if let error { throw error }
+    return recorded.filter { $0.restaurantId == id }.reversed().map {
+      var visit = $0
+      visit.photo = nil
+      return visit
+    }
+  }
+
+  func update(_ visit: PlaceVisit) throws(DataStoreError) {
+    if let error = writeError ?? error { throw error }
+    updates.append(visit)
+    if let index = recorded.firstIndex(where: { $0.id == visit.id }) {
+      recorded[index] = visit
+    }
   }
 
   func latest(for place: PlaceSnapshot) throws(DataStoreError) -> PlaceVisit? {

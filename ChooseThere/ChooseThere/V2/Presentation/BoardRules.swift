@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import SwiftUI
 
 nonisolated enum BoardLayout {
   static let maximumNames = 8
@@ -33,8 +34,21 @@ nonisolated enum DrawAnimation {
   /// The result finishes fading in here (NFR2.4: at most 2 s).
   static let end = 1.95
 
+  /// How the result fades in; `nil` with Reduce Motion, so it simply appears (F-09).
+  static func curve(reduceMotion: Bool) -> Animation? {
+    reduceMotion ? nil : .easeInOut(duration: end - result)
+  }
+
+  /// The short curves of a strike and of the winner's highlight.
+  static func quick(reduceMotion: Bool, duration: Double) -> Animation? {
+    reduceMotion ? nil : .easeOut(duration: duration)
+  }
+
+  /// The header of the animation, also its VoiceOver label.
+  static func header(total: Int) -> String { "Sorteando entre \(total)" }
+
   /// Real candidates in board order, the winner always among them.
-  static func names(from candidates: [SavedPlace], winner: SavedPlace) -> [SavedPlace] {
+  static func names<Item: Equatable>(from candidates: [Item], winner: Item) -> [Item] {
     var shown = Array(candidates.prefix(BoardLayout.maximumNames))
     if !shown.contains(winner) {
       shown[shown.count - 1] = winner
