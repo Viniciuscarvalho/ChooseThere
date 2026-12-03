@@ -110,6 +110,17 @@ final class VisitRecord {
     photo = visit.photo
   }
 
+  /// Only what the person can edit; the identity, the place and `recordedAt` stay (BR7.1).
+  func update(from visit: PlaceVisit) {
+    date = visit.date
+    rating = visit.rating
+    wouldReturn = visit.wouldReturn?.rawValue
+    matched = visit.matched
+    tags = visit.tags.map(\.rawValue).sorted()
+    comment = visit.comment
+    photo = visit.photo
+  }
+
   /// Without `includingPhoto` the externally stored photo is not read at all.
   func value(includingPhoto: Bool) -> PlaceVisit {
     PlaceVisit(

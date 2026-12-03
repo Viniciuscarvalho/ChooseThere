@@ -46,7 +46,9 @@ final class V2ScreenModelTests: XCTestCase {
 
     XCTAssertEqual(model.count, 0)
     XCTAssertFalse(model.canDraw)
-    XCTAssertEqual(model.emptyReason, "Nenhum lugar bate. Tire uma vontade evitada ou inclua outra")
+    XCTAssertEqual(
+      model.emptyState, EmptyState(kind: .zeroResults, loosen: LoosenSuggestion(filter: .excludedCuisine, freed: 2)))
+    XCTAssertTrue(model.emptyReason?.contains("2 lugares entram") == true)
   }
 
   func testTheLastTwoCravingsAreBehindMoreUnlessMarked() async {
@@ -178,7 +180,7 @@ final class V2ScreenModelTests: XCTestCase {
     let visits = FakeVisits()
     let draw = DrawService(places: places, visits: visits, location: location)
     let sortear = SortearModel(
-      places: places, draw: draw, location: location, settings: FakeSettings())
+      places: places, draw: draw, location: location, settings: FakeSettings(), visits: visits)
 
     // Opening keeps waiting for the position; nothing else may wait with it.
     let opening = Task { await sortear.start() }
@@ -411,6 +413,7 @@ final class V2ScreenModelTests: XCTestCase {
       draw: DrawService(places: places, visits: FakeVisits(), location: location),
       location: location,
       settings: FakeSettings(),
+      visits: FakeVisits(),
       shuffle: SeededRandomNumberGenerator(seed: 7))
   }
 
@@ -420,8 +423,9 @@ final class V2ScreenModelTests: XCTestCase {
     maps: FakeMaps = FakeMaps(opens: true)
   ) -> ResultModel {
     let winner = place("a", .bar, at: Coordinate(latitude: -23.56, longitude: -46.63))
+    let candidate = DrawCandidate(place: winner)
     let round = DrawRound(
-      filters: DrawFilters(), candidates: [winner], current: winner,
+      filters: DrawFilters(), candidates: [candidate], current: candidate,
       reason: "Bate com o que você pediu", shownIds: [winner.id])
     return ResultModel(
       round: round, visits: visits, location: location,
@@ -434,7 +438,8 @@ final class V2ScreenModelTests: XCTestCase {
     let visits = FakeVisits()
     let location = FakeLocation()
     return AppServices(
-      places: places, draw: DrawService(places: places, visits: visits, location: location),
+      places: places, editing: places, resolver: FakeResolver(), images: FakeImages(),
+      draw: DrawService(places: places, visits: visits, location: location),
       visits: visits, location: location, maps: FakeMaps(opens: true), settings: FakeSettings())
   }
 

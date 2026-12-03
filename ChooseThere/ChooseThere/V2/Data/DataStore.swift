@@ -33,13 +33,62 @@ final class DataContext {
     }
   }
 
+  func place(id: String) throws -> SavedPlace? {
+    try placeRecord(id: id)?.value
+  }
+
+  /// - Returns: whether there was such a place. Visits are never touched (BR18.1).
+  func deletePlace(id: String) throws -> Bool {
+    guard let record = try placeRecord(id: id) else { return false }
+    model.delete(record)
+    return true
+  }
+
+  private func placeRecord(id: String) throws -> PlaceRecord? {
+    var descriptor = FetchDescriptor<PlaceRecord>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    return try model.fetch(descriptor).first
+  }
+
+  /// Only the visits of one place: the filter runs in the store, not over every visit.
+  func visits(forRestaurant id: String, includingPhotos: Bool = false) throws -> [PlaceVisit] {
+    try model.fetch(FetchDescriptor<VisitRecord>(predicate: #Predicate { $0.restaurantId == id }))
+      .map { $0.value(includingPhoto: includingPhotos) }
+  }
+
   func visits(includingPhotos: Bool = true) throws -> [PlaceVisit] {
     try model.fetch(FetchDescriptor<VisitRecord>())
       .map { $0.value(includingPhoto: includingPhotos) }
   }
 
+  /// How many visits have this rating or more. Counted in the store: no row, and no
+  /// photo, is read into memory.
+  func countVisits(minRating: Int) throws -> Int {
+    try model.fetchCount(
+      FetchDescriptor<VisitRecord>(predicate: #Predicate { $0.rating >= minRating }))
+  }
+
   func insert(_ visit: PlaceVisit) throws {
     model.insert(VisitRecord(visit))
+  }
+
+  /// With its photo.
+  func visit(id: String) throws -> PlaceVisit? {
+    try visitRecord(id: id)?.value(includingPhoto: true)
+  }
+
+  /// Writes the editable fields of the visit with the same id (BR7.1).
+  /// - Returns: whether there was such a visit.
+  func update(_ visit: PlaceVisit) throws -> Bool {
+    guard let record = try visitRecord(id: visit.id) else { return false }
+    record.update(from: visit)
+    return true
+  }
+
+  private func visitRecord(id: String) throws -> VisitRecord? {
+    var descriptor = FetchDescriptor<VisitRecord>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    return try model.fetch(descriptor).first
   }
 
   func pendingBora() throws -> PendingBora? {
@@ -71,7 +120,7 @@ final class DataStore: DataStoring {
   static let folderName = "EscolheAiV2"
   static let fileName = "EscolheAi.store"
 
-  private let container: ModelContainer
+  nonisolated let container: ModelContainer
   private let save: (ModelContext) throws -> Void
 
   /// NFR1.4.

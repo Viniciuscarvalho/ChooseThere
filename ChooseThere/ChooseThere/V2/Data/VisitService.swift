@@ -13,15 +13,20 @@ final class VisitService: VisitRecording {
   private let store: any DataStoring
   private let now: () -> Date
   private let calendar: Calendar
+  /// Follows the pending "Bora": scheduled with it, cancelled when it ends (BR9.3). Only
+  /// after the write succeeds.
+  private let reminder: (any ReminderScheduling)?
 
   init(
     store: any DataStoring,
     now: @escaping () -> Date = { Date() },
-    calendar: Calendar = .current
+    calendar: Calendar = .current,
+    reminder: (any ReminderScheduling)? = nil
   ) {
     self.store = store
     self.now = now
     self.calendar = calendar
+    self.reminder = reminder
   }
 
   func register(_ draft: VisitDraft) throws(DataStoreError) -> PlaceVisit {
@@ -41,17 +46,25 @@ final class VisitService: VisitRecording {
       comment: draft.comment, photo: draft.photo)
 
     // The visit and the end of the pending "Bora" are one write (BR5.3).
+    var endedPending = false
     try store.transaction { context in
-      if let saved = try context.places().first(where: { $0.id == restaurantId }) {
+      if var saved = try context.places().first(where: { $0.id == restaurantId }) {
         visit.tagsOfPlace = saved.tags
         visit.latitude = saved.latitude
         visit.longitude = saved.longitude
+        // Visited, so the place leaves "Quero ir" and stays on the list (BR19.3).
+        if saved.wantToGo {
+          saved.wantToGo = false
+          try context.upsert(saved)
+        }
       }
       try context.insert(visit)
       if let pending = try context.pendingBora(), VisitRules.isSame(pending, as: draft.place) {
         try context.replacePendingBora(with: nil)
+        endedPending = true
       }
     }
+    if endedPending { reminder?.cancel() }
     return visit
   }
 
@@ -68,15 +81,45 @@ final class VisitService: VisitRecording {
       latitude: place.latitude, longitude: place.longitude, address: place.address,
       cuisine: place.cuisine, createdAt: now())
     try store.transaction { try $0.replacePendingBora(with: pending) }
+    reminder?.schedule(for: pending)
   }
 
   func discardPendingBora() throws(DataStoreError) {
     try store.transaction { try $0.replacePendingBora(with: nil) }
+    reminder?.cancel()
   }
 
   func visits() throws(DataStoreError) -> [PlaceVisit] {
     let all = try store.read { try $0.visits(includingPhotos: false) }
     return VisitRules.latestFirst(all, calendar: calendar)
+  }
+
+  func ratedHighCount(atLeast rating: Int) throws(DataStoreError) -> Int {
+    try store.read { try $0.countVisits(minRating: rating) }
+  }
+
+  func visits(forRestaurant id: String) throws(DataStoreError) -> [PlaceVisit] {
+    let ofPlace = try store.read { try $0.visits(forRestaurant: id) }
+    return VisitRules.latestFirst(ofPlace, calendar: calendar)
+  }
+
+  func visit(id: String) throws(DataStoreError) -> PlaceVisit? {
+    try store.read { try $0.visit(id: id) }
+  }
+
+  func update(_ visit: PlaceVisit) throws(DataStoreError) {
+    guard
+      VisitRules.isValid(rating: visit.rating, date: visit.date, now: now(), calendar: calendar)
+    else {
+      AppLog.visits.error("update writeFailed: invalid visit")
+      throw .writeFailed
+    }
+    var found = false
+    try store.transaction { found = try $0.update(visit) }
+    guard found else {
+      AppLog.visits.error("update writeFailed: unknown visit")
+      throw .writeFailed
+    }
   }
 
   func latest(for place: PlaceSnapshot) throws(DataStoreError) -> PlaceVisit? {

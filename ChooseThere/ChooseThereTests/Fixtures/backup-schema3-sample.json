@@ -1,0 +1,101 @@
+{
+  "campoDeUmaVersaoFutura": {
+    "ignorado": true
+  },
+  "exportedAt": "2026-11-30T12:00:00.000Z",
+  "pendingBora": {
+    "address": "Rua Augusta, 100",
+    "createdAt": "2026-11-29T20:15:00.000Z",
+    "cuisine": "japonesa",
+    "id": "bora-1",
+    "latitude": -23.5505,
+    "longitude": -46.6333,
+    "restaurantId": "place-1",
+    "restaurantName": "Casa do Sushi"
+  },
+  "restaurants": [
+    {
+      "address": "Rua Augusta, 100",
+      "archived": false,
+      "category": "japanese",
+      "city": "São Paulo",
+      "cuisine": "japonesa",
+      "id": "place-1",
+      "instagram": "@casadosushi",
+      "latitude": -23.5505,
+      "links": [
+        "https://example.com/sushi"
+      ],
+      "longitude": -46.6333,
+      "name": "Casa do Sushi",
+      "neighborhood": "Consolação",
+      "origin": "catalog",
+      "phone": "11999990000",
+      "tags": [
+        "sushi",
+        "ramen"
+      ],
+      "wantToGo": true
+    },
+    {
+      "archived": true,
+      "city": "Curitiba",
+      "cuisine": "outros",
+      "id": "place-2",
+      "links": [],
+      "name": "Bar Arquivado",
+      "origin": "manual",
+      "tags": [],
+      "wantToGo": false
+    }
+  ],
+  "schemaVersion": 3,
+  "settings": {
+    "city": "Curitiba",
+    "lastCompany": "duo",
+    "lastDistance": "km10",
+    "lastSource": "nearby",
+    "learningEnabled": false,
+    "onboardingDone": true,
+    "repeatLimit": 21,
+    "v1NoticeSeen": true
+  },
+  "visits": [
+    {
+      "comment": "Voltaria sempre",
+      "cuisine": "japonesa",
+      "date": "2026-11-20T00:00:00.000Z",
+      "id": "visit-1",
+      "latitude": -23.5505,
+      "longitude": -46.6333,
+      "matched": true,
+      "rating": 5,
+      "recordedAt": "2026-11-20T22:30:15.250Z",
+      "restaurantId": "place-1",
+      "restaurantName": "Casa do Sushi",
+      "tags": [
+        "comidaIncrivel",
+        "demorou"
+      ],
+      "tagsOfPlace": [
+        "sushi"
+      ],
+      "wouldReturn": "yes"
+    },
+    {
+      "cuisine": "bar",
+      "date": "2026-10-01T00:00:00.000Z",
+      "id": "visit-2",
+      "matched": false,
+      "rating": 2,
+      "recordedAt": "2026-10-01T23:00:00.000Z",
+      "restaurantId": "place-removido",
+      "restaurantName": "Boteco que fechou",
+      "tags": [],
+      "tagsOfPlace": [
+        "boteco"
+      ],
+      "wouldReturn": "no"
+    }
+  ]
+}

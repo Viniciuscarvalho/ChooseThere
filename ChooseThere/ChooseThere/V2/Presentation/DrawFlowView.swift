@@ -9,7 +9,7 @@ import SwiftUI
 
 struct DrawFlowView: View {
   private let round: DrawRound
-  private let names: [SavedPlace]
+  private let names: [DrawCandidate]
   private let onClose: () -> Void
   @State private var result: ResultModel
   @State private var revealed = false
@@ -28,7 +28,8 @@ struct DrawFlowView: View {
     _result = State(
       initialValue: ResultModel(
         round: round, visits: services.visits, location: services.location, draw: services.draw,
-        maps: services.maps))
+        maps: services.maps, reminder: services.reminder, places: services.places,
+        editing: services.editing, images: services.images))
   }
 
   var body: some View {
@@ -60,7 +61,7 @@ struct DrawFlowView: View {
   private func reveal() {
     guard !revealed else { return }
     result.show()
-    withAnimation(.easeInOut(duration: DrawAnimation.end - DrawAnimation.result)) {
+    withAnimation(DrawAnimation.curve(reduceMotion: reduceMotion)) {
       revealed = true
     }
   }
@@ -68,24 +69,29 @@ struct DrawFlowView: View {
 
 /// Losing names are struck, slower and slower, until one is left. A tap skips.
 private struct DrawingView: View {
-  let names: [SavedPlace]
+  let names: [DrawCandidate]
   let winnerId: String
   let total: Int
   let onFinish: () -> Void
   @State private var struck: Set<String> = []
   @State private var highlighted = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Theme.Space.s) {
-        Text("Sorteando entre \(total)")
+        Text(DrawAnimation.header(total: total))
           .font(Theme.meta)
           .foregroundStyle(Theme.textSecondary)
         ForEach(names) { place in
           Text(place.name)
             .font(Theme.board)
             .tracking(Theme.nameTracking)
-            .lineLimit(2)
+            .lineLimit(
+              AccessibilityRules.lineLimit(
+                normal: 2, accessibility: dynamicTypeSize.isAccessibilitySize)
+            )
             .strikethrough(struck.contains(place.id))
             .foregroundStyle(
               highlighted && place.id == winnerId ? Theme.accent : Theme.textPrimary
@@ -99,7 +105,7 @@ private struct DrawingView: View {
     .contentShape(Rectangle())
     .onTapGesture(perform: onFinish)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Sorteando entre \(total)")
+    .accessibilityLabel(DrawAnimation.header(total: total))
     .accessibilityAddTraits(.isButton)
     .accessibilityHint("toque para ver o resultado")
     .accessibilityAction { onFinish() }
@@ -115,10 +121,14 @@ private struct DrawingView: View {
       for (place, time) in zip(losers, DrawAnimation.strikeTimes(count: losers.count)) {
         try await Task.sleep(for: .seconds(time - elapsed))
         elapsed = time
-        withAnimation(.easeOut(duration: 0.12)) { _ = struck.insert(place.id) }
+        withAnimation(DrawAnimation.quick(reduceMotion: reduceMotion, duration: 0.12)) {
+          _ = struck.insert(place.id)
+        }
       }
       try await Task.sleep(for: .seconds(DrawAnimation.winner - elapsed))
-      withAnimation(.easeOut(duration: 0.15)) { highlighted = true }
+      withAnimation(DrawAnimation.quick(reduceMotion: reduceMotion, duration: 0.15)) {
+        highlighted = true
+      }
       try await Task.sleep(for: .seconds(DrawAnimation.result - DrawAnimation.winner))
     } catch {
       return  // Cancelled: the screen is already leaving.

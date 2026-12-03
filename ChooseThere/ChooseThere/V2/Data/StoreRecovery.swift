@@ -11,18 +11,22 @@ import Foundation
 enum StoreRecovery {
   /// Unmarks the catalog, then removes the v2 folder. The caller must have released the
   /// store; reopening it and loading the catalog again complete the recovery.
+  /// The pending "Bora" goes with the data, so its reminder is cancelled too (BR9.3).
   static func erase(
     applicationSupport: URL = .applicationSupportDirectory,
-    settings: any SettingsStoring
+    settings: any SettingsStoring,
+    reminder: (any ReminderScheduling)? = nil
   ) throws(DataStoreError) {
     settings.update { $0.catalogLoaded = false }
     let folder = applicationSupport.appendingPathComponent(DataStore.folderName, isDirectory: true)
-    guard FileManager.default.fileExists(atPath: folder.path) else { return }
-    do {
-      try FileManager.default.removeItem(at: folder)
-    } catch {
-      AppLog.failure(AppLog.data, "erase", .writeFailed, error)
-      throw .writeFailed
+    if FileManager.default.fileExists(atPath: folder.path) {
+      do {
+        try FileManager.default.removeItem(at: folder)
+      } catch {
+        AppLog.failure(AppLog.data, "erase", .writeFailed, error)
+        throw .writeFailed
+      }
     }
+    reminder?.cancel()
   }
 }
